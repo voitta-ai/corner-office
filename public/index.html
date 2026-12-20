@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corner Office</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/office.js"></script>
+</head>
+<body>
+  <main id="scene" aria-label="Office floor">
+    <div id="floor">
+      <canvas id="room" aria-hidden="true"></canvas>
+      <span id="you">You</span>
+      <ol id="desks"></ol>
+    </div>
+  </main>
+  <aside id="panel" aria-label="Mail and conversations">
+    <header>
+      <button id="back" type="button" hidden>Back to mail</button>
+      <h1 id="title">Mail</h1>
+      <p id="subtitle">Opening the office</p>
+    </header>
+    <div id="list" tabindex="0"></div>
+  </aside>
+</body>
+</html>

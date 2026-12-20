@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The oldest version that package.json allows, and the current LTS.
+        node: ['20.11', '24']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax
+        run: for file in server.mjs public/*.js; do node --check "$file"; done
+
+      - name: Serves the office to this machine only
+        run: |
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude"
+          mkdir -p "$CLAUDE_CONFIG_DIR/sessions" "$CLAUDE_CONFIG_DIR/projects/demo"
+          # One made-up session. It counts as live because its pid is this shell.
+          echo "{\"pid\": $$, \"sessionId\": \"demo\", \"name\": \"demo\", \"status\": \"busy\", \"cwd\": \"/demo\"}" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"
+          echo '{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "origin": {"kind": "human"}, "message": {"content": "Hello, office"}}' > "$CLAUDE_CONFIG_DIR/projects/demo/demo.jsonl"
+          node server.mjs &
+          curl -sf --retry 10 --retry-connrefused http://localhost:4200/ | grep '<title>Corner Office</title>'
+          curl -sN --max-time 3 http://localhost:4200/events > "$RUNNER_TEMP/events" || true
+          grep -o 'Hello, office' "$RUNNER_TEMP/events"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: elsewhere.example' http://localhost:4200/events)" = 403
+
+  # To cut a release, change "version" in package.json. A version without a release gets its tag and release here.
+  release:
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag and release if the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(jq -r .version package.json)"
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "$version is already released."
+          else
+            gh release create "$version" --title "$version" --generate-notes --target "$GITHUB_SHA"
+          fi
