@@ -3,3 +3,5 @@ node_modules/
 .DS_Store
 *~
 mod/.claude-plugin/types/
+# Claude Code writes this when it loads the mod. It extends the types above, which a clone does not have.
+mod/tsconfig.json
