@@ -79,10 +79,12 @@ second, or drag the time to any point of the day. Long quiet stretches are skipp
 of now.
 
 - Each transcript is one desk. After `/clear` a session goes on in a new transcript, so that day it has two desks.
-- Transcripts do not record status. A desk counts as working from what it hears or does until it answers.
+- Transcripts do not record status. A desk counts as working from what it hears or does until it answers, or until
+  nothing has happened for 30 minutes.
 - Nothing can be sent and nothing renamed in a review.
 - A day goes from midnight to midnight, local time.
-- Reading a busy day takes a few seconds: every transcript that changed since the day began is read from its first line.
+- The further back the day, the longer it takes to read: every transcript that changed since the day began is read
+  from its first line.
 
 ## Where the data comes from
 

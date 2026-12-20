@@ -473,11 +473,13 @@ function joinEnds(desks) {
 }
 
 // Every session that did something in the day, closed ones too: a desk for each transcript, with what it said then.
-async function readDay(from, to) {
+// Stops when isGone() says that nobody waits for it any more.
+async function readDay(from, to, isGone) {
   // A transcript that last changed before the day began has nothing in it.
   const files = listTranscripts().filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from);
   const found = [];
   for (const file of files) {
+    if (isGone()) break;
     let day = null;
     try {
       day = await readDayOf(file, from, to);
@@ -498,11 +500,13 @@ async function sendDay(query, response) {
   const [from, to] = ['from', 'to'].map((key) => Number(query.get(key)));
   let status = 200;
   let body = '';
+  let isGone = false;
+  response.on('close', () => { isGone = true; });
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from || to - from > MAX_DAY) {
     [status, body] = [400, 'Ask for one day: from and to, in milliseconds.'];
   } else {
     try {
-      body = JSON.stringify({ from, to, desks: await readDay(from, to) });
+      body = JSON.stringify({ from, to, desks: await readDay(from, to, () => isGone) });
     } catch (error) {
       [status, body] = [500, `The transcripts could not be read (${error.code ?? error.name}).`];
     }

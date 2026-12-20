@@ -4,6 +4,9 @@ const TICK_MS = 250;
 // Once nothing would happen for this many seconds, the clock goes on to a second before something does.
 const QUIET_S = 3;
 const LEAD_S = 1;
+// shortcut: a turn with nothing in it for 30 minutes counts as over, so a tool step that runs longer shows as idle.
+// Transcripts record neither a session closed mid-turn nor one waiting for an approval. Use a real status if one turns up.
+const STALE_MS = 30 * 60000;
 
 // From the midnight of a yyyy-mm-dd date to the next one, in the time zone of this computer.
 function boundsOf(date) {
@@ -13,10 +16,10 @@ function boundsOf(date) {
 }
 
 // Gives back { from, to, until, desks }, or throws with what went wrong. A day that is not over ends now.
-export async function loadDay(date) {
+export async function loadDay(date, signal) {
   const { from, to } = boundsOf(date);
   if (from > Date.now()) throw new Error('That day has not begun yet.');
-  const response = await fetch(`/day?from=${from}&to=${to}`).catch(() => {
+  const response = await fetch(`/day?from=${from}&to=${to}`, { signal }).catch(() => {
     throw new Error('The office server is not answering.');
   });
   if (!response.ok) throw new Error(await response.text() || `The office server refused it (${response.status}).`);
@@ -25,21 +28,23 @@ export async function loadDay(date) {
 }
 
 // Transcripts do not say when a session was at work. Here it works from whatever it hears or does until it answers.
-function statusOf(entries) {
+function statusOf(entries, at) {
   const retval = { status: 'idle', since: null };
-  for (const { kind, final, asks, at } of entries) {
+  for (const { kind, final, asks, at: when } of entries) {
     const isEnd = kind === 'stop' || (kind === 'reply' && final);
     let status = isEnd ? 'idle' : 'busy';
     if (isEnd && asks) status = 'waiting';
-    if (status !== retval.status) Object.assign(retval, { status, since: at });
+    if (status !== retval.status) Object.assign(retval, { status, since: when });
   }
+  const last = entries.at(-1);
+  if (retval.status === 'busy' && at - last.at > STALE_MS) Object.assign(retval, { status: 'idle', since: last.at });
   return retval;
 }
 
 // A desk as it was at a time of the day: what had been said by then, under the name that it had then.
 export function deskAt({ entries, names, ...desk }, at, from) {
   const said = entries.filter((entry) => entry.at <= at);
-  const { status, since } = statusOf(said);
+  const { status, since } = statusOf(said, at);
   const name = names.findLast((item) => item.at <= at)?.name ?? desk.name;
   const retval = { ...desk, name, status, since: since ?? from, entries: said };
   return retval;

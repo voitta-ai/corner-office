@@ -51,7 +51,8 @@ let playing = null;
 let isOnline = false;
 let isFlat = false;
 let source = null;
-// A day gone by that is played back: { date }, then also { day, clock } once it is read. Without one, the office is live.
+// A day gone by that is played back: { date, reading }, then also { day, clock } once it is read. Without one, the office
+// is live.
 let review = null;
 
 // The time that the floor is at: now, or a time of the day that is played back.
@@ -572,13 +573,15 @@ function showTime(isJump) {
 
 async function reviewDay(date) {
   review?.clock?.pause();
-  const asked = { date };
+  // Days go by fast while you type or hold an arrow key. Only the last one is read to the end.
+  review?.reading.abort();
+  const asked = { date, reading: new AbortController() };
   review = asked;
   clearDesks();
   setText(dayStatus, `Reading the transcripts of ${date}.`);
   renderPlayer();
   try {
-    const day = await loadDay(date);
+    const day = await loadDay(date, asked.reading.signal);
     if (review !== asked) return;
     Object.assign(review, { day, clock: newClock(day, showTime) });
     review.clock.speed = Number(speedField.value);
@@ -594,6 +597,7 @@ async function reviewDay(date) {
 
 function goLive() {
   review?.clock?.pause();
+  review?.reading.abort();
   review = null;
   clearDesks();
   setText(dayStatus, '');
