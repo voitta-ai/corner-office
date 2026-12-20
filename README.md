@@ -65,13 +65,14 @@ too, and it answers in its own conversation.
 To have what you write reach Claude as if you had typed it, start the session with the mod or the channel of the
 office, and sign in. With the channel, the page also shows when the session asks to run a tool, and you can answer.
 
-**Sign in.** When the office starts, it prints a link. Open it once in your browser. Until you do, the page has no
-"As you" and no Allow or Deny.
+**Sign in.** When the office starts, it prints a link, and the commands below with the paths filled in. Open the link
+once in your browser. Until you do, the page has no "As you" and no Allow or Deny.
 
-**The mod**, in `mod/`, is a [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview). Start a session with it:
+**The mod**, in `mod/`, is a [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview). Start a session
+with it:
 
 ```bash
-claude --plugin-dir <this folder>/mod
+claude --plugin-dir <the folder of the office>/mod
 ```
 
 **The channel**, in `channel/`, is an MCP server that is a [channel](https://code.claude.com/docs/en/channels). The

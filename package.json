@@ -8,7 +8,9 @@
   "bin": "server.mjs",
   "files": [
     "server.mjs",
-    "public"
+    "public",
+    "channel",
+    "mod"
   ],
   "engines": {
     "node": ">=20.11"

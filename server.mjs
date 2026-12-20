@@ -873,9 +873,17 @@ const TOKEN = ownToken();
 const channel = { command: process.execPath, args: [path.join(import.meta.dirname, 'channel', 'channel.mjs')] };
 fs.writeFileSync(MCP_CONFIG, `${JSON.stringify({ mcpServers: { [BRIDGE]: channel } }, null, 2)}\n`, { mode: 0o600 });
 openBridges();
+// A path as the shell reads it, quoted where it has to be.
+function shellPath(file) {
+  const retval = /^[\w@%+=:,./-]+$/.test(file) ? file : `'${file.replaceAll("'", "'\\''")}'`;
+  return retval;
+}
+
 http.createServer(handle).listen(PORT, '127.0.0.1', () => {
   console.log(`Corner Office: http://localhost:${PORT}`);
   console.log(`To write as you, and to answer for you, open this once: http://localhost:${PORT}/login?token=${TOKEN}`);
+  console.log(`Then start a session with the mod: claude --plugin-dir ${shellPath(path.join(import.meta.dirname, 'mod'))}`);
+  console.log(`Or with the channel: claude --mcp-config ${shellPath(MCP_CONFIG)} --dangerously-load-development-channels server:${BRIDGE}`);
 });
 setInterval(() => {
   if (clients.size) poll();
