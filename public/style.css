@@ -177,15 +177,15 @@ button {
   font: 13px var(--memo);
 }
 
-#player { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 260px; }
+#player { display: flex; flex: 1; align-items: center; gap: 14px; }
 
 #review button { padding: 3px 12px 4px; border: 1px solid var(--rule); border-radius: 6px; font-weight: 600; }
 
 #review button:hover { background: #3a3150; }
 
-#review input[type="date"], #review select { font: inherit; color: var(--ink); background: var(--paper); border: 0; border-radius: 4px; padding: 2px 6px; }
+#review input[type="date"], #review select { flex: none; font: inherit; color: var(--ink); background: var(--paper); border: 0; border-radius: 4px; padding: 2px 6px; }
 
-#time { flex: 1; min-width: 80px; accent-color: var(--brass); }
+#time { min-width: 80px; padding: 0; border: 0; background: none; accent-color: var(--brass); }
 
 #time-label { min-width: 5em; }
 
