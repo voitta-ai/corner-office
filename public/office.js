@@ -133,11 +133,11 @@ function bubbleText(desk) {
 function newDesk(pid) {
   const button = element('button', 'desk');
   button.type = 'button';
-  const [bubble, nameLabel, statusLabel] = [element('span', 'bubble'), element('strong'), element('span', 'status')];
-  button.append(element('span', 'plate', nameLabel, statusLabel));
+  const [bubble, nameLabel, statusLabel, bridgeLabel] = [element('span', 'bubble'), element('strong'), element('span', 'status'), element('span', 'bridge')];
+  button.append(element('span', 'plate', nameLabel, statusLabel, bridgeLabel));
   button.addEventListener('click', () => show({ name: 'desk', pid }));
   seats.append(element('li', '', button, bubble));
-  const retval = { pid, entries: [], draft: '', button, bubble, nameLabel, statusLabel };
+  const retval = { pid, entries: [], draft: '', button, bubble, nameLabel, statusLabel, bridgeLabel };
   return retval;
 }
 
@@ -210,6 +210,7 @@ function renderFloor() {
     desk.button.title = `${desk.name}\n${desk.cwd}`;
     setText(desk.nameLabel, desk.name);
     setText(desk.statusLabel, statusText(desk));
+    setText(desk.bridgeLabel, desk.bridge ? `with the ${desk.bridge}` : '');
     setText(desk.bubble, bubbleText(desk));
   }
   syncRobots(openHelpers());

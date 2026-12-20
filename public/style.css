@@ -78,6 +78,8 @@ button {
 .plate > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .plate .status { font-size: 11px; color: #b9b0c4; }
+.plate .bridge { font-size: 11px; color: #b9b0c4; }
+.plate .bridge:empty { display: none; }
 
 .plate .status::before {
   content: "";
@@ -94,7 +96,7 @@ button {
 .desk[data-status="waiting"] .plate { box-shadow: 0 0 0 2px #ff6a52, 0 2px 14px rgb(255 80 60 / 0.6); }
 .desk:hover .plate { background: #3a3150; }
 .desk[aria-pressed="true"] .plate { background: var(--brass); color: var(--ink); }
-.desk[aria-pressed="true"] .status { color: var(--ink); }
+.desk[aria-pressed="true"] .status, .desk[aria-pressed="true"] .bridge { color: var(--ink); }
 .desk.quiet:not(:focus-visible) .plate { opacity: 0; }
 .desk:focus-visible { outline: none; }
 .desk:focus-visible .plate { outline: 3px solid var(--brass); outline-offset: 3px; }
