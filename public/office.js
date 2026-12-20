@@ -18,13 +18,20 @@ const tabs = document.getElementById('tabs');
 const back = document.getElementById('back');
 const title = document.getElementById('title');
 const subtitle = document.getElementById('subtitle');
+const problem = document.getElementById('problem');
 const playButton = document.getElementById('play');
 const list = document.getElementById('list');
+const renameButton = document.getElementById('rename');
+const nameForm = document.getElementById('name');
+const sayForm = document.getElementById('say');
+const [nameField] = nameForm.elements;
+const [sayField, sendButton] = sayForm.elements;
 
 const desks = new Map();
 const closed = new Map();
 let talk = { steps: [], chains: [], names: new Map() };
 // What the panel shows: { name: 'mail' }, { name: 'chains' }, { name: 'desk', pid } or { name: 'chain', id }.
+// A desk can also have isRenaming, and the problem with what you did last. Both go away when you look at something else.
 let view = { name: 'mail' };
 let tab = 'mail';
 let playing = null;
@@ -85,7 +92,7 @@ function poseOf(desk) {
 }
 
 function bubbleText(desk) {
-  const last = desk.entries.findLast(({ kind }) => kind !== 'done');
+  const last = desk.entries.findLast(({ kind, isUnread }) => kind !== 'done' && !isUnread);
   let retval = '';
   if (last && (desk.status !== 'idle' || Date.now() - last.at < BUBBLE_MS)) {
     if (last.kind === 'stop') retval = STOPPED;
@@ -102,7 +109,7 @@ function newDesk(pid) {
   button.append(element('span', 'plate', nameLabel, statusLabel));
   button.addEventListener('click', () => show({ name: 'desk', pid }));
   seats.append(element('li', '', button, bubble));
-  const retval = { pid, entries: [], button, bubble, nameLabel, statusLabel };
+  const retval = { pid, entries: [], draft: '', button, bubble, nameLabel, statusLabel };
   return retval;
 }
 
@@ -273,12 +280,12 @@ function renderSteps({ steps }) {
 }
 
 // The entry is from the conversation of the session with this pid.
-function speakerOf({ kind, from, to, helper, failed }, pid) {
+function speakerOf({ kind, from, to, helper, failed, isUnread }, pid) {
   const nameOf = (party) => {
     const retval = talk.names.get(deskId(party.pid)) ?? party.name ?? 'a closed session';
     return retval;
   };
-  let retval = 'You';
+  let retval = isUnread ? 'You, not read yet' : 'You';
   if (kind === 'reply') retval = nameOf({ pid });
   else if (kind === 'peer') retval = `From ${nameOf(from)}`;
   else if (kind === 'sent') retval = `To ${nameOf(to)}${failed ? ', not delivered' : ''}`;
@@ -350,6 +357,21 @@ function renderHeader(desk, chain) {
   setText(subtitle, text);
 }
 
+// Only a session that is still here can be written to, or be renamed.
+function renderForms(desk) {
+  const isLive = desks.has(desk?.pid);
+  const isRenaming = isLive && Boolean(view.isRenaming);
+  renameButton.hidden = !isLive || isRenaming;
+  nameForm.hidden = !isRenaming;
+  title.hidden ||= isRenaming;
+  setText(problem, view.problem ?? '');
+  sayForm.hidden = !isLive;
+  if (isLive) {
+    sayField.placeholder = `Write to ${desk.name}`;
+    if (sayField.value !== desk.draft) sayField.value = desk.draft;
+  }
+}
+
 function renderPanel() {
   const desk = view.name === 'desk' ? desks.get(view.pid) ?? closed.get(view.pid) : undefined;
   const chain = view.name === 'chain' ? talk.chains.find(({ id }) => id === view.id) : undefined;
@@ -359,6 +381,7 @@ function renderPanel() {
     return;
   }
   renderHeader(desk, chain);
+  renderForms(desk);
   if (desk) renderConversation(desk);
   else if (chain) renderSteps(chain);
   else if (view.name === 'chains') renderChains();
@@ -367,7 +390,7 @@ function renderPanel() {
 }
 
 function show(next) {
-  const hadFocus = list.contains(document.activeElement) || back === document.activeElement;
+  const hadFocus = [list, back, sayForm].some((node) => node.contains(document.activeElement));
   if (next.name === 'mail' || next.name === 'chains') tab = next.name;
   view = next;
   playing = null;
@@ -379,6 +402,63 @@ function show(next) {
   if (hadFocus) (back.hidden ? list : back).focus();
   focusOn(desks.has(view.pid) ? [deskId(view.pid)] : []);
 }
+
+// --- What you do ---
+
+// Gives back why it did not work, or nothing.
+async function post(command, pid, text) {
+  let retval = '';
+  try {
+    const response = await fetch(command, { method: 'POST', body: JSON.stringify({ pid, text }) });
+    if (!response.ok) retval = await response.text() || `The office server refused it (${response.status}).`;
+  } catch {
+    retval = 'The office server is not answering.';
+  }
+  return retval;
+}
+
+// Each form has one field and one button. What you wrote stays in the field until it has worked. If not, the form says why.
+function onSend(form, command, done) {
+  const [field, button] = form.elements;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const [asked, desk] = [view, desks.get(view.pid)];
+    button.disabled = true;
+    asked.problem = await post(command, desk.pid, field.value);
+    button.disabled = false;
+    form.append(problem);
+    if (!asked.problem) done(desk, asked);
+    renderPanel();
+  });
+}
+
+function endRename() {
+  Object.assign(view, { isRenaming: false, problem: '' });
+  renderPanel();
+  renameButton.focus();
+}
+
+onSend(nameForm, '/rename', (desk, asked) => { if (view === asked) endRename(); });
+onSend(sayForm, '/say', (desk, asked) => {
+  desk.draft = '';
+  if (view !== asked) return;
+  sayField.focus();
+  list.scrollTop = list.scrollHeight;
+});
+
+renameButton.addEventListener('click', () => {
+  Object.assign(view, { isRenaming: true, problem: '' });
+  renderPanel();
+  nameField.value = title.textContent;
+  nameField.select();
+});
+sayField.addEventListener('input', () => { desks.get(view.pid).draft = sayField.value; });
+sayField.addEventListener('keydown', (event) => {
+  // While a word is being composed, as in Japanese, Enter belongs to that.
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  sendButton.click();
+});
 
 // --- Server events ---
 
@@ -442,7 +522,9 @@ playButton.addEventListener('click', () => {
   }
 });
 addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && view.name !== tab) show({ name: tab });
+  if (event.key !== 'Escape') return;
+  if (view.isRenaming) endRename();
+  else if (view.name !== tab) show({ name: tab });
 });
 
 setInterval(render, REFRESH_MS);

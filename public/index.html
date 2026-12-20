@@ -21,12 +21,24 @@
         <button type="button" data-view="mail" aria-pressed="true">Mail</button>
         <button type="button" data-view="chains" aria-pressed="false">Chains</button>
       </nav>
-      <button id="back" type="button" hidden></button>
+      <div class="route">
+        <button id="back" type="button" hidden></button>
+        <button id="rename" type="button" hidden>Rename</button>
+      </div>
       <h1 id="title" hidden></h1>
+      <form id="name" hidden>
+        <input aria-label="New name" maxlength="100" autocomplete="off" required>
+        <button>Save</button>
+      </form>
       <p id="subtitle">Opening the office</p>
       <button id="play" type="button" hidden></button>
     </header>
     <div id="list" tabindex="0"></div>
+    <form id="say" hidden>
+      <textarea aria-label="Message" rows="2" maxlength="20000" required></textarea>
+      <button>Send</button>
+      <p id="problem" role="alert"></p>
+    </form>
   </aside>
 </body>
 </html>

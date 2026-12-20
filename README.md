@@ -2,7 +2,7 @@
 
 A 3D loft for the Claude Code sessions running on this machine. Each live session is a person at a desk, and you have
 the corner office. Sessions walk over to each other to talk, letters carry your prompts and the answers, and robots are
-the subagents at work. Click a desk to read its conversation.
+the subagents at work. Click a desk to read its conversation, write to the session, or rename it.
 
 ![Ten sessions in a brick loft, four of them at work, with the latest mail beside it](docs/office.jpg)
 
@@ -48,26 +48,52 @@ addressee, or else it serves your latest prompt.
 With reduced motion turned on in your system, nobody walks and nothing flies. A browser without WebGL shows a plain list
 of desks.
 
+## Writing to a session
+
+Open a desk, write in the field below its conversation and press Enter. Shift+Enter starts a new line. The session gets
+it in its [inbox](https://code.claude.com/docs/en/cross-session-messaging), where messages from other sessions arrive
+too, and it answers in its own conversation.
+
+- It counts as a message from a teammate, not as typed by you. So it cannot approve a permission prompt or run a slash
+  command.
+- A session at work reads it between two steps. Until then it is marked "not read yet".
+- A session that skips permission prompts holds it, and asks in its own terminal whether to let it in.
+
+## Renaming a session
+
+Rename types `/rename` and the new name into the terminal of the session. That works in [cmux](https://cmux.com) only:
+
+- The session runs in a cmux tab, where it was started with the `claude` command. Otherwise cmux does not know that
+  there is a session in the tab.
+- The session is idle, and nothing is typed at its prompt.
+- The office itself runs in a cmux tab too, because cmux turns away programs from outside.
+
+If one of these is missing, the page says so, and nothing is typed.
+
 ## Where the data comes from
 
 - `~/.claude/sessions/<pid>.json`: which sessions are live, their names and their status.
 - `~/.claude/projects/*/<sessionId>.jsonl`: what was said. Only the recent part of each transcript is read.
 
 Both formats are internal to Claude Code and
-[can change in any release](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored).
+[can change in any release](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored). So is the format of
+the messages that the office puts into an inbox.
 
 ## Privacy
 
-The page shows live conversations in full, including anything secret that was pasted into them. The server only reads,
-listens on 127.0.0.1 only, and refuses requests made under any other host name. It has no login, so another account on
-the same machine could open it while it runs.
+The page shows live conversations in full, including anything secret that was pasted into them. The server writes no
+files, listens on 127.0.0.1 only, and refuses requests made under any other host name. It takes messages and names from
+its own page only, so a website that you visit cannot send any.
+
+It has no login. While it runs, another account on the same machine could read your conversations and write to your
+sessions, so do not run it on a machine that you share.
 
 ## Prior art
 
 - [wickedapp/openclaw-office](https://github.com/wickedapp/openclaw-office) (MIT): the idea. No code or art taken.
 - [three.js](https://github.com/mrdoob/three.js) (MIT): used, it draws the room.
 - [pixel-agents-hq/pixel-agents](https://github.com/pixel-agents-hq/pixel-agents) (MIT): the closest existing tool. Not
-  used: it installs hooks, and it launches and manages agents, where this only watches.
+  used: it installs hooks, and it launches agents, where this joins the sessions that you already run.
 - [KbWen/agent-virtual-office](https://github.com/KbWen/agent-virtual-office) (MIT): not used, needs hooks installed.
 - [bugraskl/claude-code-office](https://github.com/bugraskl/claude-code-office) (MIT): not used, reads transcripts only,
   and those do not record permission prompts.

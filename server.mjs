@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 // Corner Office: streams the live Claude Code sessions on this machine, and their conversations, to one local page.
-// Read-only: it never writes under the Claude config directory.
+// What you write on the page goes to the sessions. Nothing here writes under the Claude config directory.
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { keepRecent } from './public/chains.js';
 
 const PORT = Number(process.env.PORT) || 4200;
@@ -25,8 +31,15 @@ const NEWLINE = 10;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const PEER_PREAMBLE = 'Another Claude session sent a message:';
+// The sender of what you write. The session reads it, and the office has no inbox, so it says where to answer.
+const OFFICE = 'Corner Office (answer in this conversation)';
+const MAX_BODY = 200000;
+const RENAME_MS = 3000;
+// Harmless also if it is ever typed into a shell. cmux would turn a backslash and an n into Enter.
+const SESSION_NAME = /^[\p{L}\p{M}\p{N} .,_:#/()+-]{1,100}$/u;
 
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((host) => `http://${host}`));
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const ASSETS = new Map([
   ['/', path.join(PUBLIC_DIR, 'index.html')],
@@ -183,6 +196,8 @@ function incoming(desk, content, origin, isHidden) {
     // Its start may be further back than the part of the transcript that was read.
     if (!desk.calls.has(id)) startTask(desk, id, origin.name ?? 'helper', '');
     retval = [reportTask(desk, id, origin.body ?? text)];
+  } else if (origin?.kind === 'peer' && origin.name === OFFICE) {
+    retval = [{ kind: 'prompt', text: origin.body, msgId: origin.msg_id }];
   } else if (origin?.kind === 'peer') {
     const from = peerAddress(origin.from, origin.name, origin.verifiedPeerPid);
     retval = [{ kind: 'peer', text: origin.body ?? text.replace(PEER_PREAMBLE, '').trim(), from, msgId: origin.msg_id }];
@@ -371,6 +386,15 @@ function send(client, event, data) {
   client.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+function publish(entries) {
+  const state = [...desks.values()].map(publicDesk);
+  const stateJson = JSON.stringify(state);
+  if (entries.length || stateJson !== lastState) {
+    lastState = stateJson;
+    for (const client of clients) send(client, 'update', { desks: state, entries });
+  }
+}
+
 function poll() {
   const sessions = readRegistry();
   const live = new Set(sessions.map((session) => session.pid));
@@ -380,13 +404,85 @@ function poll() {
       closed.set(pid, desk);
     }
   }
-  const entries = sessions.flatMap(updateDesk);
-  const state = [...desks.values()].map(publicDesk);
-  const stateJson = JSON.stringify(state);
-  if (entries.length || stateJson !== lastState) {
-    lastState = stateJson;
-    for (const client of clients) send(client, 'update', { desks: state, entries });
+  publish(sessions.flatMap(updateDesk));
+}
+
+// --- What you do on the page ---
+
+// Puts your text into the inbox of a session, the way sessions message each other. Such a message cannot approve a prompt
+// or run a slash command. That there is an inbox is documented, the layout of its lines is not.
+async function say(desk, text) {
+  const { pid, messagingSocketPath } = desk.session;
+  if (!messagingSocketPath) throw new Error('This session has no inbox.');
+  const msgId = randomUUID();
+  // With its own tag inside the text, Claude Code would not say who the message is from.
+  const body = text.replaceAll('cross-session-message', 'cross-session message');
+  const content = `<cross-session-message from-name="${OFFICE}">\n${body}\n</cross-session-message>`;
+  const inbox = net.connect(messagingSocketPath);
+  await once(inbox, 'connect').catch(() => { throw new Error('The inbox of this session does not answer.'); });
+  inbox.on('error', () => {});
+  inbox.end(`${JSON.stringify({ msgV: 1, msg_id: msgId, type: 'user', priority: 'next', message: { role: 'user', content } })}\n`);
+  // An inbox gives no receipt. The message counts as read when it turns up in the transcript.
+  const entry = { kind: 'prompt', text: body, msgId, at: Date.now(), isUnread: true };
+  desk.entries = keepRecent([...desk.entries, entry]);
+  publish([{ pid, ...entry }]);
+}
+
+async function cmux(...args) {
+  const { stdout: retval } = await promisify(execFile)('cmux', args).catch(({ code, stderr }) => {
+    throw new Error(code === 'ENOENT' ? 'Renaming needs cmux, and the office has to run in a cmux tab.' : `cmux says: ${stderr.trim()}`);
+  });
+  return retval;
+}
+
+// A running session takes a new name at its own prompt, so this types /rename into its cmux tab.
+async function rename(desk, name) {
+  const { pid, status, name: oldName } = desk.session;
+  if (name === oldName) return;
+  if (!SESSION_NAME.test(name)) throw new Error('A name can have up to 100 letters, numbers, spaces and . , _ : # / ( ) + - in it.');
+  // A session at work can ask for an approval at any moment, and then the Enter of /rename could give it.
+  if (status !== 'idle') throw new Error('Only an idle session can be renamed. Try again when it has finished.');
+  const { stdout: tty } = await promisify(execFile)('ps', ['-o', 'tty=', '-p', String(pid)]);
+  const { windows } = JSON.parse(await cmux('--json', '--id-format', 'both', 'tree', '--all'));
+  const tab = windows.flatMap(({ workspaces }) => workspaces).flatMap(({ panes }) => panes).flatMap(({ surfaces }) => surfaces)
+    .find((surface) => surface.tty === tty.trim());
+  if (!tab) throw new Error('This session is not in a cmux tab, so it cannot be renamed from here.');
+  // cmux types over a draft and into a dialog if it does not know of an agent in the tab.
+  // And about a tab that has just been closed, it gives the state of the tab that asks.
+  const prompt = JSON.parse(await cmux('rpc', 'surface.input_state', JSON.stringify({ surface_id: tab.id })));
+  if (!prompt.agent || prompt.surface_id !== tab.id) throw new Error('cmux cannot tell whether the prompt of this session is free.');
+  if (prompt.state !== 'empty') throw new Error('There is unsent text or an open dialog in its tab. Finish that first.');
+  await cmux('send', '--surface', tab.id, '--', `/rename ${name}\\n`);
+  const deadline = Date.now() + RENAME_MS;
+  while (desk.session.name === oldName && Date.now() < deadline) {
+    await sleep(100);
+    poll();
   }
+  if (desk.session.name === oldName) throw new Error('/rename was typed, but the name is still the same. Look at its tab.');
+}
+
+const COMMANDS = new Map([['/say', say], ['/rename', rename]]);
+
+// Takes { pid, text }. The answer is empty, or the reason why it did not work.
+async function obey(command, request, response) {
+  let problem = '';
+  try {
+    let body = '';
+    for await (const chunk of request.setEncoding('utf8')) {
+      body += chunk;
+      if (body.length > MAX_BODY) throw new Error('That is too long.');
+    }
+    const { pid, text } = JSON.parse(body);
+    // What the last poll saw can be a second old, and a question can have opened since then.
+    poll();
+    const desk = desks.get(pid);
+    if (!desk) throw new Error('This session has closed.');
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) throw new Error(`Write 1 to ${MAX_TEXT} characters.`);
+    await command(desk, text.trim());
+  } catch (error) {
+    problem = error.message;
+  }
+  response.writeHead(problem ? 400 : 204, { 'Content-Type': 'text/plain; charset=utf-8' }).end(problem);
 }
 
 // --- HTTP ---
@@ -404,9 +500,15 @@ function openStream(response) {
 
 function handle(request, response) {
   const asset = ASSETS.get(request.url);
+  const command = COMMANDS.get(request.url);
   if (!ALLOWED_HOSTS.has(request.headers.host)) {
     // DNS rebinding: a web page that points its own domain at 127.0.0.1 could otherwise read every conversation.
     response.writeHead(403).end();
+  } else if (command && !ALLOWED_ORIGINS.has(request.headers.origin)) {
+    // Any website can send something to localhost without seeing the answer. The browser always says which one it was.
+    response.writeHead(403).end();
+  } else if (command) {
+    obey(command, request, response);
   } else if (request.url === '/events') {
     openStream(response);
   } else if (asset) {

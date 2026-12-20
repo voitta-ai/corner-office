@@ -180,15 +180,36 @@ button {
 
 #tabs button[aria-pressed="true"] { border-color: var(--brass); color: var(--ink); }
 
-#back { font: 12px var(--memo); color: var(--peer); text-decoration: underline; }
+#back, #rename { font: 12px var(--memo); color: var(--peer); text-decoration: underline; }
 
 #title { margin: 0; font: 700 21px/1.3 var(--memo); overflow-wrap: anywhere; }
 
 #subtitle { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
-#play { margin-top: 10px; padding: 5px 16px 6px; border-radius: 6px; background: var(--ink); color: #fff6e4; font-weight: 600; }
+#problem { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--waiting); overflow-wrap: anywhere; }
 
-#play:hover { background: #3a3150; }
+#problem:empty { display: none; }
+
+#play { margin-top: 10px; }
+
+#play, form button { padding: 5px 16px 6px; border-radius: 6px; background: var(--ink); color: #fff6e4; font-weight: 600; }
+
+#play:hover, form button:hover { background: #3a3150; }
+
+form button:disabled { opacity: 0.5; cursor: default; }
+
+form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+
+input, textarea { flex: 1; min-width: 0; padding: 4px 9px 5px; border: 1px solid var(--rule); border-radius: 6px; background: #fffaf0; color: inherit; font: inherit; }
+
+/* Where field-sizing is not known, it stays two lines high and scrolls. */
+textarea { resize: none; field-sizing: content; max-height: 40vh; }
+
+::placeholder { color: var(--muted); }
+
+#name { margin: 9px 0 8px; }
+
+#say { padding: 12px 20px 14px; border-top: 3px double var(--rule); }
 
 #list { flex: 1; min-height: 0; overflow-y: auto; }
 

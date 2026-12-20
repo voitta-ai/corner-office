@@ -6,9 +6,12 @@ const MAX_MESSAGES = 300;
 const MAX_STEPS = 150;
 
 // Tool steps outnumber messages ten to one. They are counted apart, so that a long turn keeps the prompt that began it.
+// What you write on the page comes twice: when you send it, and when it was read. The second one replaces the first.
 export function keepRecent(entries) {
   const room = { tool: MAX_STEPS, message: MAX_MESSAGES };
+  const read = new Set(entries.filter(({ isUnread }) => !isUnread).map(({ msgId }) => msgId));
   const retval = entries
+    .filter(({ isUnread, msgId }) => !isUnread || !read.has(msgId))
     .toReversed()
     .filter(({ kind }) => room[kind === 'tool' ? 'tool' : 'message']-- > 0)
     .toReversed();
@@ -65,7 +68,8 @@ export function linkChains(desks) {
       if (kind === 'stop') {
         isDone = true;
       } else if (kind === 'prompt') {
-        hear(add({ from: YOU, to: me, at, text, entry }, isDone ? null : heard.at(-1)));
+        const step = add({ from: YOU, to: me, at, text, msgId, readAt: entry.isUnread ? null : at, entry }, isDone ? null : heard.at(-1));
+        if (step.readAt) hear(step);
       } else if (kind === 'peer') {
         const step = messages.get(msgId) ?? add({ from: idOf(entry.from), at, text, msgId, entry });
         Object.assign(step, { to: me, readAt: at });
