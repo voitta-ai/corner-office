@@ -272,13 +272,14 @@ function renderSteps({ steps }) {
   });
 }
 
-function speakerOf({ kind, from, to, helper, failed }) {
-  const nameOf = ({ pid, name }) => {
-    const retval = talk.names.get(deskId(pid)) ?? name ?? 'a closed session';
+// The entry is from the conversation of the session with this pid.
+function speakerOf({ kind, from, to, helper, failed }, pid) {
+  const nameOf = (party) => {
+    const retval = talk.names.get(deskId(party.pid)) ?? party.name ?? 'a closed session';
     return retval;
   };
   let retval = 'You';
-  if (kind === 'reply') retval = 'Claude';
+  if (kind === 'reply') retval = nameOf({ pid });
   else if (kind === 'peer') retval = `From ${nameOf(from)}`;
   else if (kind === 'sent') retval = `To ${nameOf(to)}${failed ? ', not delivered' : ''}`;
   else if (kind === 'task') retval = `To helper ${helper}`;
@@ -287,7 +288,7 @@ function speakerOf({ kind, from, to, helper, failed }) {
 }
 
 function newMessage(entry) {
-  const top = element('span', 'route', element('strong', '', speakerOf(entry)), element('time', '', clock(entry.at)));
+  const top = element('span', 'route', element('strong'), element('time', '', clock(entry.at)));
   const retval = element('article', `message ${entry.kind}`, top, element('p', '', entry.kind === 'stop' ? STOPPED : entry.text));
   return retval;
 }
@@ -301,7 +302,7 @@ function updateTools(node, tools) {
 }
 
 // One element for each message. The tool steps between two messages share one, which you can open.
-function renderConversation({ entries }) {
+function renderConversation({ pid, entries }) {
   const items = [];
   for (const entry of entries.filter(({ kind }) => kind !== 'done')) {
     if (entry.kind !== 'tool') items.push({ entry });
@@ -314,8 +315,10 @@ function renderConversation({ entries }) {
       const retval = tools ? element('details', 'tools', element('summary'), element('ol')) : newMessage(entry);
       return retval;
     },
-    update: (node, { tools }) => {
+    update: (node, { entry, tools }) => {
       if (tools) updateTools(node, tools);
+      // Each time, because a session can be renamed while you read.
+      else setText(node.querySelector('strong'), speakerOf(entry, pid));
     },
   });
 }
