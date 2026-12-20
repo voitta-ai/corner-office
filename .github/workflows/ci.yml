@@ -40,7 +40,8 @@ jobs:
           grep -o 'Hello, office' "$RUNNER_TEMP/events"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: elsewhere.example' http://localhost:4200/events)" = 403
 
-  # To cut a release, change "version" in package.json. A version without a release gets its tag and release here.
+  # To cut a release, run "npm version <new version> --no-git-tag-version", which updates package.json and the lock file.
+  # A version without a release gets its tag and release here.
   release:
     if: github.event_name == 'push'
     needs: check
