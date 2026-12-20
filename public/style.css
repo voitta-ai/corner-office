@@ -64,13 +64,14 @@ button {
   bottom: 0;
   translate: -50% 35%;
   width: max-content;
-  max-width: max(100%, 104px);
+  max-width: max(100%, 140px);
   padding: 2px 9px 3px;
   background: rgb(24 20 33 / 0.86);
   border-radius: 7px;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
   color: #fff6e4;
   font: 12px/1.35 var(--body);
+  transition: opacity 0.2s;
 }
 
 .plate > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -93,6 +94,7 @@ button {
 .desk:hover .plate { background: #3a3150; }
 .desk[aria-pressed="true"] .plate { background: var(--brass); color: var(--ink); }
 .desk[aria-pressed="true"] .status { color: var(--ink); }
+.desk.quiet:not(:focus-visible) .plate { opacity: 0; }
 .desk:focus-visible { outline: none; }
 .desk:focus-visible .plate { outline: 3px solid var(--brass); outline-offset: 3px; }
 

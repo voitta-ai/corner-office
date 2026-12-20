@@ -183,10 +183,17 @@ function sendHome() {
 
 // --- Talking ---
 
-// What fits in a speech bubble: the first paragraph, or the start of it.
-function gist(text) {
-  const start = text.split(/\n\s*\n/)[0].slice(0, MAX_WORDS).trimEnd();
-  const retval = start.length < text.length ? `${start}...` : start;
+// Markdown marks are only in the way in a bubble or an excerpt.
+export function plain(text) {
+  const retval = text.replace(/\*\*|`|^#+ /gm, '');
+  return retval;
+}
+
+// What fits in a bubble: the first paragraph, or the start of it.
+export function gist(text) {
+  const words = plain(text);
+  const start = words.split(/\n\s*\n/)[0].slice(0, MAX_WORDS).trimEnd();
+  const retval = start.length < words.length ? `${start}...` : start;
   return retval;
 }
 
@@ -277,19 +284,18 @@ async function meet(show, speaker, listener) {
     guest.host !== host.id && visit(show, guest, host),
     ...guestsOf(guest).map((figure) => goHome(show, figure)),
   ]);
-  return host;
 }
 
 // Sessions talk face to face. You stay in your office, so your prompts and their answers go by letter,
 // and so does everything when time is short.
-async function act(show, step, { isLetter = false, pace = 1, onMeet = () => {} } = {}) {
+async function act(show, step, { isLetter = false, pace = 1 } = {}) {
   const [speaker, listener] = [figures.get(step.from), figures.get(step.to)];
   if (isLetter || !speaker || !listener || speaker.kind === 'you' || listener.kind === 'you') {
     const hush = speaker && say(speaker, step.text);
     await Promise.all([post(show, step), show.play(timeToRead(step.text) * pace)]);
     hush?.();
   } else {
-    onMeet(await meet(show, speaker, listener));
+    await meet(show, speaker, listener);
     const isHandover = speaker.kind === 'robot' || listener.kind === 'robot';
     await Promise.all([talk(show, speaker, listener, step.text), isHandover && post(show, step)]);
   }
@@ -333,13 +339,10 @@ async function performStep(step, delay, names) {
   } else {
     // Nobody leaves a visitor alone, goes to see someone who is out, or stands in line behind three others.
     const canMeet = listener && !listener.isActing && !guestsOf(speaker).length && guestsOf(listener).length < GUEST_SPOTS.length;
-    const watch = (people) => {
-      if (canMeet && speaker.kind === 'desk' && listener.kind === 'desk') meetings.set(step, people);
-      aim();
-    };
     speaker.isActing = true;
-    watch([step.from, step.to]);
-    await act(live, step, { isLetter: !canMeet, onMeet: (host) => watch([host.id]) });
+    if (canMeet && speaker.kind === 'desk' && listener.kind === 'desk') meetings.set(step, [step.from, step.to]);
+    aim();
+    await act(live, step, { isLetter: !canMeet });
     meetings.delete(step);
     aim();
     if (speaker.host && speaker.kind !== 'robot') await goHome(live, speaker);
@@ -546,7 +549,7 @@ export async function play(first, last, onStep) {
       await show.play(i < last ? 0.7 : 2.5);
     } else {
       lookAt([from, to].filter((id) => figures.has(id)));
-      await act(show, steps[i], { onMeet: (host) => lookAt([host.id]) });
+      await act(show, steps[i]);
     }
   }
   await Promise.all([...figures.values()].filter(({ host, kind }) => host && kind !== 'robot').map((figure) => goHome(show, figure)));

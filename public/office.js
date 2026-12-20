@@ -1,7 +1,7 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
 import { openScene, seatDesks } from './scene.js';
-import { closeChain, focusOn, kindOf, openChain, perform, play, stopReplay, syncRobots } from './stage.js';
+import { closeChain, focusOn, gist, kindOf, openChain, perform, plain, play, stopReplay, syncRobots } from './stage.js';
 
 const REFRESH_MS = 15000;
 const FRESH_MS = 10000;
@@ -90,7 +90,7 @@ function bubbleText(desk) {
   if (last && (desk.status !== 'idle' || Date.now() - last.at < BUBBLE_MS)) {
     if (last.kind === 'stop') retval = STOPPED;
     else if (last.kind === 'tool') retval = `${toolName(last.tool)}: ${last.text}`;
-    else retval = last.text.slice(0, 160);
+    else retval = gist(last.text);
   }
   return retval;
 }
@@ -206,7 +206,7 @@ function updateRow(node, kind, who, when, text) {
   node.className = `row ${kind}`;
   setText(node.querySelector('strong'), who);
   setText(node.querySelector('time'), when);
-  setText(node.querySelector('.excerpt'), text.slice(0, 2000));
+  setText(node.querySelector('.excerpt'), plain(text.slice(0, 2000)));
 }
 
 function whoToWhom({ from, to }) {
@@ -231,7 +231,7 @@ function renderMail() {
 
 function peopleIn({ steps }) {
   const people = [...new Set(steps.flatMap(({ from, to }) => [from, to]))].map((id) => talk.names.get(id));
-  const retval = people.length > 5 ? `${people.slice(0, 4).join(', ')} and ${people.length - 4} more` : people.join(', ');
+  const retval = people.length > 4 ? `${people.slice(0, 3).join(', ')} and ${people.length - 3} more` : people.join(', ');
   return retval;
 }
 

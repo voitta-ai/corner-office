@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
 
+      - run: npm ci
+
       - name: Syntax
         run: for file in server.mjs public/*.js; do node --check "$file"; done
 
@@ -33,6 +35,7 @@ jobs:
           echo '{"type": "user", "timestamp": "2026-01-01T00:00:00Z", "origin": {"kind": "human"}, "message": {"content": "Hello, office"}}' > "$CLAUDE_CONFIG_DIR/projects/demo/demo.jsonl"
           node server.mjs &
           curl -sf --retry 10 --retry-connrefused http://localhost:4200/ | grep '<title>Corner Office</title>'
+          curl -sfo /dev/null http://localhost:4200/three.module.js
           curl -sN --max-time 3 http://localhost:4200/events > "$RUNNER_TEMP/events" || true
           grep -o 'Hello, office' "$RUNNER_TEMP/events"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: elsewhere.example' http://localhost:4200/events)" = 403

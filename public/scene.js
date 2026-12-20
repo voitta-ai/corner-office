@@ -43,20 +43,35 @@ export function project(x, y, z) {
 }
 
 function placeLabels() {
-  for (const { at, rig, seat, button, bubble, speech, label, isSitting } of figures.values()) {
+  // Whoever is on their feet can stand in front of desks further back. The labels there must not cover that face.
+  const faces = [...figures.values()].filter(({ isSitting, kind }) => !isSitting && kind !== 'robot').map(({ at }) => project(at.x, 1.25, at.z));
+  for (const { at, rig, seat, button, bubble, speech, label, isSitting, kind, host } of figures.values()) {
+    const { x, y } = project(at.x, (at.y ?? 0) + (isSitting ? rig.sittingHeight : rig.height) + 0.08, at.z);
     if (button) {
-      const { x, y, depth } = project(seat.x, 0.77, seat.z + 0.3);
-      const metre = project(seat.x, 1.77, seat.z + 0.3);
-      const unit = (y - metre.y) / Math.cos(view.elevation);
-      button.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      const desk = project(seat.x, 0.77, seat.z + 0.3);
+      const unit = (desk.y - project(seat.x, 1.77, seat.z + 0.3).y) / Math.cos(view.elevation);
+      const isInTheWay = (left, top) => {
+        const retval = faces.some((face) => face.depth < desk.depth && Math.abs(face.x - left) < 65 + unit * 0.3 && Math.abs(face.y - top) < 18 + unit * 0.3);
+        return retval;
+      };
+      button.style.transform = `translate(${desk.x}px, ${desk.y}px) translate(-50%, -50%)`;
       button.style.width = `${unit * 1.5}px`;
       button.style.height = `${unit * 1.5}px`;
-      button.style.zIndex = Math.round((1 - depth) * 100000);
+      button.style.zIndex = Math.round((1 - desk.depth) * 100000);
+      button.classList.toggle('quiet', isInTheWay(desk.x, desk.y + unit * 0.75));
+      // What someone says out loud replaces what they are working on, and so does being away from the desk.
+      bubble.classList.toggle('quiet', !isSitting || Boolean(speech.textContent) || isInTheWay(x, y - 14));
+      bubble.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
-    const { x, y } = project(at.x, (at.y ?? 0) + (isSitting ? rig.sittingHeight : rig.height) + 0.08, at.z);
-    for (const tag of [label, bubble]) if (tag) tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
-    // What someone says out loud replaces what they are working on, and so does being away from the desk.
-    bubble?.classList.toggle('quiet', !isSitting || Boolean(speech.textContent));
+    if (kind === 'robot') {
+      // It works right beside a face, so its name stands on the other side of it. From afar there is no room for that.
+      const side = at.x < figures.get(host)?.home.x ? -1 : 1;
+      const beside = project(at.x + side * 0.3, at.y + rig.height / 2, at.z);
+      label.style.transform = `translate(${beside.x}px, ${beside.y}px) translate(${side < 0 ? '-100%' : '0%'}, -50%)`;
+      label.hidden = !focus.length;
+    } else {
+      label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    }
     if (speech.textContent) {
       const side = speech.offsetWidth / 2 + 6;
       const place = { x: Math.max(side, Math.min(size.width - side, x)), y: Math.max(speech.offsetHeight + 6, y) };
@@ -107,10 +122,9 @@ function eyeFor(points, { azimuth, elevation }) {
 function pointsToShow() {
   let retval;
   if (focus.length) {
-    const spread = focus.length === 1 ? 1.9 : 1.5;
+    const spread = focus.length === 1 ? 1.9 : 1.3;
     retval = focus.flatMap((id) => {
-      const { at, seat } = figures.get(id) ?? figures.get(YOU);
-      const { x, z } = seat ?? at;
+      const { x, z } = (figures.get(id) ?? figures.get(YOU)).at;
       const corners = [[-spread, 0], [spread, 0], [0, -spread], [0, spread]].flatMap(([dx, dz]) => [0, 1.75].map((y) => new Vector3(x + dx, y, z + dz)));
       return corners;
     });

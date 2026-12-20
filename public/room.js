@@ -422,7 +422,7 @@ export function planRoom(count) {
     aisles: Array.from({ length: rows }, (_, row) => STRIP + row * CELL.z - 0.1),
     you: { x: 1.75, z: 0.75, yaw: 0.5 },
     door: { x: width - 0.95, z: 0.3 },
-    lobby: { x: width - EDGE - CELL.x, z: STRIP - 0.75 },
+    lobby: { x: width - EDGE - CELL.x + 0.65, z: STRIP - 0.75 },
   };
   return retval;
 }
@@ -496,10 +496,12 @@ export function buildRoom(plan) {
     .map(({ x, z }) => buildLamp(x, z + 0.9));
   retval.userData.lamps = lamps;
 
+  // Over the sofa, but clear of the bookshelf.
+  const sign = lounge.middle + (isWide ? 0.45 : 0);
   const neon = buildNeon();
-  neon.position.set(lounge.middle, 2.62, 0.02);
+  neon.position.set(sign, 2.62, 0.02);
   const neonLight = new PointLight('#ff6a8a', 9, 7, 1.8);
-  neonLight.position.set(lounge.middle, 2, 0.9);
+  neonLight.position.set(sign, 2, 0.9);
   const officeLight = new PointLight('#ffc27a', 7, 5, 1.8);
   officeLight.position.set(1.9, 2.1, 1.3);
 
