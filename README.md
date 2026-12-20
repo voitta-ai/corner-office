@@ -2,7 +2,8 @@
 
 A 3D loft for the Claude Code sessions running on this machine. Each live session is a person at a desk, and you have
 the corner office. Sessions walk over to each other to talk, letters carry your prompts and the answers, and robots are
-the subagents at work. Click a desk to read its conversation, write to the session, or rename it.
+the subagents at work. Click a desk to read its conversation, write to the session, or rename it. Or play back a day
+gone by.
 
 ![Ten sessions in a brick loft, four of them at work, with the latest mail beside it](docs/office.jpg)
 
@@ -70,10 +71,23 @@ Rename types `/rename` and the new name into the terminal of the session. That w
 
 If one of these is missing, the page says so, and nothing is typed.
 
+## Reviewing a day
+
+Review a day, under the floor, plays back a day from the transcripts. Every session that did something that day has a
+desk, closed ones too, and acts out what was said at the time it was said. Pick the day, play it at 1, 5 or 15 minutes a
+second, or drag the time to any point of the day. Long quiet stretches are skipped. Back to live returns to the sessions
+of now.
+
+- Each transcript is one desk. After `/clear` a session goes on in a new transcript, so that day it has two desks.
+- Transcripts do not record status. A desk counts as working from what it hears or does until it answers.
+- Nothing can be sent and nothing renamed in a review.
+- A day goes from midnight to midnight, local time.
+- Reading a busy day takes a few seconds: every transcript that changed since the day began is read from its first line.
+
 ## Where the data comes from
 
 - `~/.claude/sessions/<pid>.json`: which sessions are live, their names and their status.
-- `~/.claude/projects/*/<sessionId>.jsonl`: what was said. Only the recent part of each transcript is read.
+- `~/.claude/projects/*/<sessionId>.jsonl`: what was said. Live, only the recent part of each transcript is read.
 
 Both formats are internal to Claude Code and
 [can change in any release](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored). So is the format of
@@ -81,9 +95,10 @@ the messages that the office puts into an inbox.
 
 ## Privacy
 
-The page shows live conversations in full, including anything secret that was pasted into them. The server writes no
-files, listens on 127.0.0.1 only, and refuses requests made under any other host name. It takes messages and names from
-its own page only, so a website that you visit cannot send any.
+The page shows live conversations in full, including anything secret that was pasted into them. A review shows the
+conversations of a whole day, those of closed sessions too. The server writes no files, listens on 127.0.0.1 only, and
+refuses requests made under any other host name. It takes messages and names from its own page only, so a website that
+you visit cannot send any.
 
 It has no login. While it runs, another account on the same machine could read your conversations and write to your
 sessions, so do not run it on a machine that you share.

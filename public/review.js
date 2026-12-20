@@ -1,0 +1,96 @@
+// A day gone by, played back: the server reads the day from the transcripts, and this keeps its time.
+
+const TICK_MS = 250;
+// Once nothing would happen for this many seconds, the clock goes on to a second before something does.
+const QUIET_S = 3;
+const LEAD_S = 1;
+
+// From the midnight of a yyyy-mm-dd date to the next one, in the time zone of this computer.
+function boundsOf(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  const retval = { from: new Date(year, month - 1, day).getTime(), to: new Date(year, month - 1, day + 1).getTime() };
+  return retval;
+}
+
+// Gives back { from, to, until, desks }, or throws with what went wrong. A day that is not over ends now.
+export async function loadDay(date) {
+  const { from, to } = boundsOf(date);
+  if (from > Date.now()) throw new Error('That day has not begun yet.');
+  const response = await fetch(`/day?from=${from}&to=${to}`).catch(() => {
+    throw new Error('The office server is not answering.');
+  });
+  if (!response.ok) throw new Error(await response.text() || `The office server refused it (${response.status}).`);
+  const retval = { ...await response.json(), until: Math.min(to, Date.now()) };
+  return retval;
+}
+
+// Transcripts do not say when a session was at work. Here it works from whatever it hears or does until it answers.
+function statusOf(entries) {
+  const retval = { status: 'idle', since: null };
+  for (const { kind, final, asks, at } of entries) {
+    const isEnd = kind === 'stop' || (kind === 'reply' && final);
+    let status = isEnd ? 'idle' : 'busy';
+    if (isEnd && asks) status = 'waiting';
+    if (status !== retval.status) Object.assign(retval, { status, since: at });
+  }
+  return retval;
+}
+
+// A desk as it was at a time of the day: what had been said by then, under the name that it had then.
+export function deskAt({ entries, names, ...desk }, at, from) {
+  const said = entries.filter((entry) => entry.at <= at);
+  const { status, since } = statusOf(said);
+  const name = names.findLast((item) => item.at <= at)?.name ?? desk.name;
+  const retval = { ...desk, name, status, since: since ?? from, entries: said };
+  return retval;
+}
+
+// Keeps the time of a day, and calls onTime(isJump) when it moves: as it plays, or by a jump.
+export function newClock({ from, until, desks }, onTime) {
+  const times = desks.flatMap(({ entries }) => entries.map(({ at }) => at)).sort((a, b) => a - b);
+  // The time of the first thing that happens after t, if anything does.
+  const nextAfter = (t) => {
+    let [low, high] = [0, times.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (times[middle] <= t) low = middle + 1;
+      else high = middle;
+    }
+    const retval = times[low];
+    return retval;
+  };
+  let timer = null;
+  let last = 0;
+  const clock = {
+    t: Math.max(from, (times[0] ?? from) - 60000),
+    speed: 60,
+    isPlaying: false,
+  };
+  const tick = () => {
+    const real = performance.now();
+    let t = clock.t + (real - last) * clock.speed;
+    last = real;
+    const next = nextAfter(clock.t);
+    if (next === undefined) t = until;
+    else if (next - clock.t > QUIET_S * 1000 * clock.speed) t = Math.max(t, next - LEAD_S * 1000 * clock.speed);
+    clock.t = Math.min(t, until);
+    if (clock.t === until) clock.pause();
+    onTime(false);
+  };
+  clock.pause = () => {
+    clearInterval(timer);
+    clock.isPlaying = false;
+  };
+  clock.seek = (t) => {
+    clock.t = Math.max(from, Math.min(until, t));
+    onTime(true);
+  };
+  clock.play = () => {
+    if (clock.t >= until) clock.seek(from);
+    clearInterval(timer);
+    last = performance.now();
+    timer = setInterval(tick, TICK_MS);
+    clock.isPlaying = true;
+  };
+  return clock;
+}

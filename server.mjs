@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Corner Office: streams the live Claude Code sessions on this machine, and their conversations, to one local page.
-// What you write on the page goes to the sessions. Nothing here writes under the Claude config directory.
+// It also reads a day gone by, for the page to play back. What you write on the page goes to the sessions.
+// Nothing here writes under the Claude config directory.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -9,6 +10,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -30,6 +32,10 @@ const MAX_DETAIL = 200;
 const NEWLINE = 10;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+// The day on which the clocks go back has 25 hours.
+const MAX_DAY = DAY_MS + HOUR_MS;
+// Only lines with one of these can hold what a day is made of. The rest, most of a transcript, is not even parsed.
+const DAY_MARKERS = ['"type":"user"', '"type":"assistant"', '"queued_command"', '"type":"custom-title"', '"type":"agent-name"'];
 const PEER_PREAMBLE = 'Another Claude session sent a message:';
 // The sender of what you write. The session reads it, and the office has no inbox, so it says where to answer.
 const OFFICE = 'Corner Office (answer in this conversation)';
@@ -407,6 +413,104 @@ function poll() {
   publish(sessions.flatMap(updateDesk));
 }
 
+// --- A day gone by ---
+
+// A transcript read from its first line: its records are not in time order, and what a call gives back can be on the
+// other side of midnight from the call. Gives back null when nothing in it happened between from and to.
+async function readDayOf(file, from, to) {
+  const desk = newDesk({}, file);
+  const entries = [];
+  const names = [];
+  let cwd = '';
+  let lastAt = -Infinity;
+  for await (const line of readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity })) {
+    if (!DAY_MARKERS.some((marker) => line.includes(marker))) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record.type === 'custom-title' || record.type === 'agent-name') {
+        // A name has no time of its own. It holds from the record before it.
+        const name = record.customTitle ?? record.agentName;
+        if (name && names.at(-1)?.name !== name) names.push({ at: lastAt, name });
+      } else {
+        cwd ||= record.cwd ?? '';
+        lastAt = Date.parse(record.timestamp) || lastAt;
+        entries.push(...entriesOf(desk, record).filter(({ at }) => at >= from && at < to));
+      }
+    } catch (error) {
+      // As in parseLine: lose one line, and do not quote it.
+      console.error(`skipped a transcript line (${error.name})`);
+    }
+  }
+  let retval = null;
+  if (entries.length) {
+    const begun = names.filter(({ at }) => at < from).at(-1);
+    retval = {
+      sessionId: path.basename(file, '.jsonl'),
+      name: path.basename(cwd),
+      cwd: cwd.replace(os.homedir(), '~'),
+      startedAt: entries.reduce((first, { at }) => Math.min(first, at), Infinity),
+      // The name it had when the day began, and each one that it got in the day.
+      names: [...(begun ? [{ ...begun, at: from }] : []), ...names.filter(({ at }) => at >= from && at < to)],
+      entries,
+    };
+  }
+  return retval;
+}
+
+// A message names the other session by its process, which no desk of the past has. Its id tells which desk sent it and
+// which one read it, so each end is made to name the desk at the other end.
+function joinEnds(desks) {
+  const party = { sent: 'to', peer: 'from' };
+  const other = { sent: 'peer', peer: 'sent' };
+  const ends = new Map();
+  for (const { pid, entries } of desks) {
+    for (const { kind, msgId } of entries) if (party[kind] && msgId) ends.set(`${kind} ${msgId}`, pid);
+  }
+  for (const entry of desks.flatMap(({ entries }) => entries)) {
+    const pid = party[entry.kind] && ends.get(`${other[entry.kind]} ${entry.msgId}`);
+    if (pid) entry[party[entry.kind]] = { ...entry[party[entry.kind]], pid };
+  }
+}
+
+// Every session that did something in the day, closed ones too: a desk for each transcript, with what it said then.
+async function readDay(from, to) {
+  // A transcript that last changed before the day began has nothing in it.
+  const files = listTranscripts().filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from);
+  const found = [];
+  for (const file of files) {
+    let day = null;
+    try {
+      day = await readDayOf(file, from, to);
+    } catch (error) {
+      // One that is removed while it is read is left out, and so is one that cannot be read. The log says so.
+      console.error(`skipped a transcript (${error.code ?? error.name})`);
+    }
+    if (day) found.push(day);
+  }
+  // Numbers that no process has, so that a desk of the past is never taken for a session of now.
+  const retval = found.sort((a, b) => a.startedAt - b.startedAt).map((day, i) => ({ pid: -1 - i, ...day }));
+  joinEnds(retval);
+  return retval;
+}
+
+// Takes from and to in milliseconds: the page says where its day begins and ends.
+async function sendDay(query, response) {
+  const [from, to] = ['from', 'to'].map((key) => Number(query.get(key)));
+  let status = 200;
+  let body = '';
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from || to - from > MAX_DAY) {
+    [status, body] = [400, 'Ask for one day: from and to, in milliseconds.'];
+  } else {
+    try {
+      body = JSON.stringify({ from, to, desks: await readDay(from, to) });
+    } catch (error) {
+      [status, body] = [500, `The transcripts could not be read (${error.code ?? error.name}).`];
+    }
+  }
+  const type = status === 200 ? 'application/json' : 'text/plain; charset=utf-8';
+  response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
+}
+
 // --- What you do on the page ---
 
 // Puts your text into the inbox of a session, the way sessions message each other. Such a message cannot approve a prompt
@@ -501,6 +605,7 @@ function openStream(response) {
 function handle(request, response) {
   const asset = ASSETS.get(request.url);
   const command = COMMANDS.get(request.url);
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   if (!ALLOWED_HOSTS.has(request.headers.host)) {
     // DNS rebinding: a web page that points its own domain at 127.0.0.1 could otherwise read every conversation.
     response.writeHead(403).end();
@@ -511,6 +616,8 @@ function handle(request, response) {
     obey(command, request, response);
   } else if (request.url === '/events') {
     openStream(response);
+  } else if (pathname === '/day') {
+    sendDay(searchParams, response);
   } else if (asset) {
     response.writeHead(200, {
       'Content-Type': `${TYPES[path.extname(asset)]}; charset=utf-8`,

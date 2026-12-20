@@ -322,6 +322,13 @@ export function focusOn(ids) {
 
 // --- Live ---
 
+// Ends whatever is acted out and puts everyone back at once: for a jump to another time of a day gone by.
+export function resetStage() {
+  stopReplay();
+  live.stop();
+  sendHome();
+}
+
 // Shows messages as they come in.
 export function perform(steps, names) {
   if (replay || document.hidden) return;

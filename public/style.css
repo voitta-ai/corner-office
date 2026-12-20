@@ -42,11 +42,12 @@ button {
 
 /* The floor */
 
-#scene { min-width: 0; min-height: 0; }
+#scene { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
 #floor {
   position: relative;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 40%, #3a2f4d, #1c1826 70%);
 }
@@ -161,6 +162,36 @@ button {
 .flat .desk { position: static; width: 100%; }
 .flat .plate, .flat .bubble:not(:empty) { position: static; display: block; width: auto; max-width: none; translate: none; }
 .flat .bubble { margin-top: 6px; }
+
+/* A day gone by: the bar under the floor */
+
+#review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 16px;
+  border-top: 3px solid #54321c;
+  background: var(--ink);
+  color: var(--paper);
+  font: 13px var(--memo);
+}
+
+#player { display: flex; flex: 1; align-items: center; gap: 14px; min-width: 260px; }
+
+#review button { padding: 3px 12px 4px; border: 1px solid var(--rule); border-radius: 6px; font-weight: 600; }
+
+#review button:hover { background: #3a3150; }
+
+#review input[type="date"], #review select { font: inherit; color: var(--ink); background: var(--paper); border: 0; border-radius: 4px; padding: 2px 6px; }
+
+#time { flex: 1; min-width: 80px; accent-color: var(--brass); }
+
+#time-label { min-width: 5em; }
+
+#day-status { margin: 0; }
+
+#day-status:empty { display: none; }
 
 /* The panel */
 

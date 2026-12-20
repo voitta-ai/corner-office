@@ -14,6 +14,22 @@
       <canvas id="room" aria-hidden="true"></canvas>
       <ol id="desks"></ol>
     </div>
+    <div id="review">
+      <button id="to-review" type="button">Review a day</button>
+      <button id="to-live" type="button" hidden>Back to live</button>
+      <input id="day" type="date" aria-label="Day to review" hidden>
+      <span id="player" hidden>
+        <button id="pause" type="button">Play</button>
+        <select id="speed" aria-label="Speed">
+          <option value="60">1 minute a second</option>
+          <option value="300">5 minutes a second</option>
+          <option value="900">15 minutes a second</option>
+        </select>
+        <input id="time" type="range" aria-label="Time of day" step="60000">
+        <output id="time-label" for="time"></output>
+      </span>
+      <p id="day-status" role="status"></p>
+    </div>
   </main>
   <aside id="panel" aria-label="Mail, chains and conversations">
     <header>

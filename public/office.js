@@ -1,7 +1,11 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
+// Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
+import { deskAt, loadDay, newClock } from './review.js';
 import { openScene, seatDesks } from './scene.js';
-import { closeChain, focusOn, gist, kindOf, openChain, perform, plain, play, stopReplay, syncRobots } from './stage.js';
+import {
+  closeChain, focusOn, gist, kindOf, openChain, perform, plain, play, resetStage, stopReplay, syncRobots,
+} from './stage.js';
 
 const REFRESH_MS = 15000;
 const FRESH_MS = 10000;
@@ -26,6 +30,15 @@ const nameForm = document.getElementById('name');
 const sayForm = document.getElementById('say');
 const [nameField] = nameForm.elements;
 const [sayField, sendButton] = sayForm.elements;
+const reviewButton = document.getElementById('to-review');
+const liveButton = document.getElementById('to-live');
+const dayField = document.getElementById('day');
+const player = document.getElementById('player');
+const pauseButton = document.getElementById('pause');
+const speedField = document.getElementById('speed');
+const timeField = document.getElementById('time');
+const timeLabel = document.getElementById('time-label');
+const dayStatus = document.getElementById('day-status');
 
 const desks = new Map();
 const closed = new Map();
@@ -37,6 +50,15 @@ let tab = 'mail';
 let playing = null;
 let isOnline = false;
 let isFlat = false;
+let source = null;
+// A day gone by that is played back: { date }, then also { day, clock } once it is read. Without one, the office is live.
+let review = null;
+
+// The time that the floor is at: now, or a time of the day that is played back.
+function now() {
+  const retval = review?.clock?.t ?? Date.now();
+  return retval;
+}
 
 function element(tag, className, ...children) {
   const retval = document.createElement(tag);
@@ -50,7 +72,7 @@ function setText(node, text) {
 }
 
 function ago(since) {
-  const minutes = Math.max(0, Math.floor((Date.now() - since) / 60000));
+  const minutes = Math.max(0, Math.floor((now() - since) / 60000));
   let retval = `${Math.floor(minutes / 1440)}d`;
   if (minutes < 1) retval = 'just now';
   else if (minutes < 60) retval = `${minutes}m`;
@@ -61,7 +83,7 @@ function ago(since) {
 function clock(at) {
   const date = new Date(at);
   const time = { hour: 'numeric', minute: '2-digit' };
-  const isToday = date.toDateString() === new Date().toDateString();
+  const isToday = date.toDateString() === new Date(now()).toDateString();
   const retval = date.toLocaleString([], isToday ? time : { month: 'short', day: 'numeric', ...time });
   return retval;
 }
@@ -87,14 +109,14 @@ function poseOf(desk) {
   let retval = 'coffee';
   if (desk.status === 'busy') retval = 'typing';
   else if (desk.status === 'waiting') retval = 'waving';
-  else if (Date.now() - (desk.since ?? desk.startedAt) > NAP_MS) retval = 'asleep';
+  else if (now() - (desk.since ?? desk.startedAt) > NAP_MS) retval = 'asleep';
   return retval;
 }
 
 function bubbleText(desk) {
   const last = desk.entries.findLast(({ kind, isUnread }) => kind !== 'done' && !isUnread);
   let retval = '';
-  if (last && (desk.status !== 'idle' || Date.now() - last.at < BUBBLE_MS)) {
+  if (last && (desk.status !== 'idle' || now() - last.at < BUBBLE_MS)) {
     if (last.kind === 'stop') retval = STOPPED;
     else if (last.kind === 'tool') retval = `${toolName(last.tool)}: ${last.text}`;
     else retval = gist(last.text);
@@ -119,7 +141,7 @@ function syncDesks(state) {
     if (live.has(pid)) continue;
     desk.button.parentElement.remove();
     desks.delete(pid);
-    closed.set(pid, { ...desk, status: 'closed', since: Date.now() });
+    closed.set(pid, { ...desk, status: 'closed', since: now() });
   }
   for (const { entries, ...fields } of state) {
     const desk = desks.get(fields.pid) ?? newDesk(fields.pid);
@@ -143,7 +165,7 @@ function keyOf(step) {
 function relink() {
   const known = new Set(talk.steps.map(keyOf));
   talk = linkChains([...desks.values(), ...closed.values()]);
-  const retval = talk.steps.filter((step) => !known.has(keyOf(step)) && Date.now() - step.at < FRESH_MS);
+  const retval = talk.steps.filter((step) => !known.has(keyOf(step)) && (review || now() - step.at < FRESH_MS));
   return retval;
 }
 
@@ -153,7 +175,7 @@ function openHelpers() {
   const retval = [...desks.values()].flatMap(({ pid, entries }) => {
     const open = new Map();
     for (const { kind, id, at, helper } of entries) {
-      if (kind === 'task' && Date.now() - at < HOUR_MS) open.set(id, { id: helperId(id), parent: deskId(pid), name: helper });
+      if (kind === 'task' && now() - at < HOUR_MS) open.set(id, { id: helperId(id), parent: deskId(pid), name: helper });
       else if (kind === 'done') open.delete(id);
     }
     return [...open.values()];
@@ -165,7 +187,7 @@ function openHelpers() {
 
 function renderFloor() {
   const unread = new Set(talk.steps
-    .filter(({ msgId, readAt, at }) => msgId && !readAt && Date.now() - at < HOUR_MS)
+    .filter(({ msgId, readAt, at }) => msgId && !readAt && now() - at < HOUR_MS)
     .map(({ to }) => to));
   // Latest activity first when the page opens. After that everyone keeps their seat.
   const activity = (desk) => desk.since ?? desk.startedAt;
@@ -357,9 +379,9 @@ function renderHeader(desk, chain) {
   setText(subtitle, text);
 }
 
-// Only a session that is still here can be written to, or be renamed.
+// Only a session that is still here can be written to, or be renamed. A day gone by is only there to be watched.
 function renderForms(desk) {
-  const isLive = desks.has(desk?.pid);
+  const isLive = !review && desks.has(desk?.pid);
   const isRenaming = isLive && Boolean(view.isRenaming);
   renameButton.hidden = !isLive || isRenaming;
   nameForm.hidden = !isRenaming;
@@ -493,6 +515,118 @@ function applyUpdate({ desks: state, entries }) {
   render();
 }
 
+function listen() {
+  source = new EventSource('/events');
+  source.addEventListener('snapshot', (event) => applySnapshot(JSON.parse(event.data)));
+  source.addEventListener('update', (event) => applyUpdate(JSON.parse(event.data)));
+  source.addEventListener('error', () => {
+    isOnline = false;
+    renderPanel();
+  });
+}
+
+// --- A day gone by ---
+
+function clearDesks() {
+  for (const desk of desks.values()) desk.button.parentElement.remove();
+  desks.clear();
+  closed.clear();
+  resetStage();
+  playing = null;
+  relink();
+  show({ name: tab });
+}
+
+function localDate(at) {
+  const date = new Date(at);
+  const retval = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  return retval;
+}
+
+function renderPlayer() {
+  reviewButton.hidden = Boolean(review);
+  liveButton.hidden = !review;
+  dayField.hidden = !review;
+  player.hidden = !review?.clock;
+  if (!review?.clock) return;
+  setText(pauseButton, review.clock.isPlaying ? 'Pause' : 'Play');
+  timeField.value = String(review.clock.t);
+  setText(timeLabel, clock(review.clock.t));
+}
+
+// Brings the floor to the time of the day that is played back. After a jump, nothing that came before it is acted out.
+function showTime(isJump) {
+  const { day } = review;
+  const state = day.desks.map((desk) => deskAt(desk, review.clock.t, day.from));
+  if (isJump) {
+    resetStage();
+    playing = null;
+  }
+  syncDesks(state);
+  for (const { pid, entries } of state) desks.get(pid).entries = entries;
+  const fresh = relink();
+  if (!isJump && !isFlat) perform(fresh, talk.names);
+  renderPlayer();
+  render();
+}
+
+async function reviewDay(date) {
+  review?.clock?.pause();
+  const asked = { date };
+  review = asked;
+  clearDesks();
+  setText(dayStatus, `Reading the transcripts of ${date}.`);
+  renderPlayer();
+  try {
+    const day = await loadDay(date);
+    if (review !== asked) return;
+    Object.assign(review, { day, clock: newClock(day, showTime) });
+    review.clock.speed = Number(speedField.value);
+    isOnline = true;
+    timeField.min = String(day.from);
+    timeField.max = String(day.until);
+    setText(dayStatus, day.desks.length ? '' : 'No session did anything on that day.');
+    showTime(true);
+  } catch (error) {
+    if (review === asked) setText(dayStatus, error.message);
+  }
+}
+
+function goLive() {
+  review?.clock?.pause();
+  review = null;
+  clearDesks();
+  setText(dayStatus, '');
+  renderPlayer();
+  listen();
+}
+
+reviewButton.addEventListener('click', () => {
+  source.close();
+  dayField.max = localDate(Date.now());
+  dayField.value = dayField.max;
+  reviewDay(dayField.value);
+});
+liveButton.addEventListener('click', goLive);
+dayField.addEventListener('change', () => {
+  if (dayField.value) reviewDay(dayField.value);
+});
+pauseButton.addEventListener('click', () => {
+  if (review.clock.isPlaying) review.clock.pause();
+  else review.clock.play();
+  renderPlayer();
+});
+speedField.addEventListener('change', () => {
+  if (review?.clock) review.clock.speed = Number(speedField.value);
+});
+timeField.addEventListener('input', () => review.clock.seek(Number(timeField.value)));
+document.addEventListener('visibilitychange', () => {
+  // A hidden page acts nothing out, so the day waits until you are back.
+  if (!document.hidden || !review?.clock?.isPlaying) return;
+  review.clock.pause();
+  renderPlayer();
+});
+
 try {
   openScene(document.getElementById('room'), floor);
 } catch {
@@ -501,13 +635,7 @@ try {
   floor.classList.add('flat');
 }
 
-const source = new EventSource('/events');
-source.addEventListener('snapshot', (event) => applySnapshot(JSON.parse(event.data)));
-source.addEventListener('update', (event) => applyUpdate(JSON.parse(event.data)));
-source.addEventListener('error', () => {
-  isOnline = false;
-  renderPanel();
-});
+listen();
 
 tabs.addEventListener('click', ({ target }) => {
   if (target.dataset.view) show({ name: target.dataset.view });
