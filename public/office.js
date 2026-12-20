@@ -30,6 +30,9 @@ const nameForm = document.getElementById('name');
 const sayForm = document.getElementById('say');
 const [nameField] = nameForm.elements;
 const [sayField, sendButton] = sayForm.elements;
+const asYouLabel = document.getElementById('as-you');
+const asYouBox = asYouLabel.querySelector('input');
+const asksList = document.getElementById('asks');
 const reviewButton = document.getElementById('to-review');
 const liveButton = document.getElementById('to-live');
 const dayField = document.getElementById('day');
@@ -49,6 +52,8 @@ let view = { name: 'mail' };
 let tab = 'mail';
 let playing = null;
 let isOnline = false;
+// Whether this browser has opened the link that the office printed. Only then can you write as you, and answer.
+let isSignedIn = false;
 let isFlat = false;
 let source = null;
 // A day gone by that is played back: { date, reading }, then also { day, clock } once it is read. Without one, the office
@@ -309,7 +314,8 @@ function speakerOf({ kind, from, to, helper, failed, isUnread }, pid) {
     return retval;
   };
   let retval = isUnread ? 'You, not read yet' : 'You';
-  if (kind === 'reply') retval = nameOf({ pid });
+  if (kind === 'prompt' && failed) retval = `You, not delivered: ${failed}`;
+  else if (kind === 'reply') retval = nameOf({ pid });
   else if (kind === 'peer') retval = `From ${nameOf(from)}`;
   else if (kind === 'sent') retval = `To ${nameOf(to)}${failed ? ', not delivered' : ''}`;
   else if (kind === 'task') retval = `To helper ${helper}`;
@@ -375,24 +381,59 @@ function renderHeader(desk, chain) {
   setText(playButton, playing === null ? 'Play this chain' : 'Stop');
   let text = summary();
   if (!isOnline) text = 'The office server is not answering. Retrying.';
-  else if (desk) text = `${statusText(desk)}${desk.cwd ? ` in ${desk.cwd}` : ''}`;
+  else if (desk) text = `${statusText(desk)}${desk.cwd ? ` in ${desk.cwd}` : ''}${desk.bridge ? `, with the ${desk.bridge}` : ''}`;
   else if (chain) text = `${count(chain.steps.length, 'step')}, ${clock(chain.steps[0].at)} to ${clock(chain.steps.at(-1).at)}`;
   setText(subtitle, text);
+}
+
+function newAsk(pid, { requestId, tool, description, preview }) {
+  const buttons = ['Allow', 'Deny'].map((label) => element('button', '', label));
+  const retval = element('li', 'ask', element('strong', '', `${toolName(tool)}: ${description}`), element('pre', '', preview),
+    element('span', 'route', ...buttons), element('span', 'hint', 'Answer it in its terminal, or sign in to answer it here.'));
+  for (const button of buttons) {
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      const asked = view;
+      for (const each of buttons) each.disabled = true;
+      asked.problem = await post('/verdict', { pid, requestId, behavior: button.textContent.toLowerCase() });
+      for (const each of buttons) each.disabled = false;
+      renderPanel();
+    });
+  }
+  return retval;
+}
+
+// What a session asks you to allow. Its terminal asks too, and the first answer counts.
+function renderAsks(desk) {
+  const open = desk?.asks ?? [];
+  asksList.hidden = open.length === 0;
+  fill(asksList, open, {
+    key: ({ requestId }) => `${desk.pid} ${requestId}`,
+    build: (ask) => newAsk(desk.pid, ask),
+    update: (node) => {
+      node.querySelector('.route').hidden = !isSignedIn;
+      node.querySelector('.hint').hidden = isSignedIn;
+    },
+  });
 }
 
 // Only a session that is still here can be written to, or be renamed. A day gone by is only there to be watched.
 function renderForms(desk) {
   const isLive = !review && desks.has(desk?.pid);
   const isRenaming = isLive && Boolean(view.isRenaming);
+  // The mod or the channel of the office, if the session runs one, gives Claude what you write as if you had typed it.
+  const canBeYou = isLive && isSignedIn && Boolean(desk.bridge);
   renameButton.hidden = !isLive || isRenaming;
   nameForm.hidden = !isRenaming;
   title.hidden ||= isRenaming;
   setText(problem, view.problem ?? '');
   sayForm.hidden = !isLive;
+  asYouLabel.hidden = !canBeYou;
   if (isLive) {
-    sayField.placeholder = `Write to ${desk.name}`;
+    sayField.placeholder = `Write to ${desk.name}${canBeYou && asYouBox.checked ? ' as you' : ''}`;
     if (sayField.value !== desk.draft) sayField.value = desk.draft;
   }
+  renderAsks(isLive ? desk : undefined);
 }
 
 function renderPanel() {
@@ -429,10 +470,10 @@ function show(next) {
 // --- What you do ---
 
 // Gives back why it did not work, or nothing.
-async function post(command, pid, text) {
+async function post(command, body) {
   let retval = '';
   try {
-    const response = await fetch(command, { method: 'POST', body: JSON.stringify({ pid, text }) });
+    const response = await fetch(command, { method: 'POST', body: JSON.stringify(body) });
     if (!response.ok) retval = await response.text() || `The office server refused it (${response.status}).`;
   } catch {
     retval = 'The office server is not answering.';
@@ -441,13 +482,14 @@ async function post(command, pid, text) {
 }
 
 // Each form has one field and one button. What you wrote stays in the field until it has worked. If not, the form says why.
-function onSend(form, command, done) {
+// commandOf says which command the form sends now.
+function onSend(form, commandOf, done) {
   const [field, button] = form.elements;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const [asked, desk, text] = [view, desks.get(view.pid), field.value];
     button.disabled = true;
-    asked.problem = await post(command, desk.pid, text);
+    asked.problem = await post(commandOf(), { pid: desk.pid, text });
     button.disabled = false;
     form.append(problem);
     if (!asked.problem) done({ asked, desk, text });
@@ -461,8 +503,8 @@ function endRename() {
   renameButton.focus();
 }
 
-onSend(nameForm, '/rename', ({ asked }) => { if (view === asked) endRename(); });
-onSend(sayForm, '/say', ({ asked, desk, text }) => {
+onSend(nameForm, () => '/rename', ({ asked }) => { if (view === asked) endRename(); });
+onSend(sayForm, () => (asYouBox.checked && !asYouLabel.hidden ? '/as-you' : '/say'), ({ asked, desk, text }) => {
   // What you have typed since then stays.
   desk.draft = desk.draft.replace(text, '');
   if (view !== asked) return;
@@ -477,6 +519,7 @@ renameButton.addEventListener('click', () => {
   nameField.select();
 });
 sayField.addEventListener('input', () => { desks.get(view.pid).draft = sayField.value; });
+asYouBox.addEventListener('change', renderPanel);
 sayField.addEventListener('keydown', (event) => {
   // While a word is being composed, as in Japanese, Enter belongs to that.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -493,8 +536,9 @@ function render() {
   if (view.name === 'desk' && isAtEnd) list.scrollTop = list.scrollHeight;
 }
 
-function applySnapshot({ desks: state, closed: gone }) {
+function applySnapshot({ desks: state, closed: gone, isSignedIn: signedIn }) {
   isOnline = true;
+  isSignedIn = signedIn;
   syncDesks(state);
   for (const { pid, entries } of state) desks.get(pid).entries = entries;
   closed.clear();

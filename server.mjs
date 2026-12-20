@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Corner Office: streams the live Claude Code sessions on this machine, and their conversations, to one local page.
 // It also reads a day gone by, for the page to play back. What you write on the page goes to the sessions.
-// Nothing here writes under the Claude config directory.
+// Once you have signed in, it can also go to a session as you, and you can answer what a session asks you to allow.
+// Nothing here writes under the Claude config directory. What the office keeps is in ~/.corner-office.
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -43,6 +44,18 @@ const MAX_BODY = 200000;
 const RENAME_MS = 3000;
 // Harmless also if it is ever typed into a shell. cmux would turn a backslash and an n into Enter.
 const SESSION_NAME = /^[\p{L}\p{M}\p{N} .,_:#/()+-]{1,100}$/u;
+// Only you can open this folder. It holds the key to signing in, and the socket that the mod and the channel reach the
+// office by, so they need no key.
+const OFFICE_DIR = path.join(os.homedir(), '.corner-office');
+const TOKEN_FILE = path.join(OFFICE_DIR, 'token');
+const SOCKET = path.join(OFFICE_DIR, 'office.sock');
+const MCP_CONFIG = path.join(OFFICE_DIR, 'mcp.json');
+// The name of the mod, and of the channel's MCP server.
+const BRIDGE = 'corner-office';
+// A bridge asks every second. One that has not asked for longer than this has gone.
+const BRIDGE_MS = 3000;
+const PICKUP_MS = 3000;
+const ASK_MS = 3000;
 
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((host) => `http://${host}`));
@@ -57,6 +70,11 @@ const desks = new Map();
 const closed = new Map();
 const clients = new Set();
 let lastState = '';
+// By pid, as each session's bridge says: the bridge, { kind, seenAt }, what waits for it to take, { texts, verdicts },
+// and what the session asks you to allow, [{ requestId, tool, description, preview, at }].
+const bridges = new Map();
+const outbox = new Map();
+const asks = new Map();
 
 // --- Session registry: ~/.claude/sessions/<pid>.json ---
 // Its layout is undocumented. The documented `claude agents --json` takes 0.2 s a call and does not say since when.
@@ -190,6 +208,26 @@ function settle(desk, block, result) {
 
 // --- What was said ---
 
+// What you wrote as you, which the mod or the channel of the office gave to Claude.
+// shortcut: how such a prompt is kept in a transcript is read off the types of the mods API, not off a transcript. If
+// what you send as you never shows as read, look at how one is kept.
+function isAsYou(origin) {
+  const retval = (origin?.kind === 'plugin' && origin.name?.split('@')[0] === BRIDGE)
+    || (origin?.kind === 'channel' && origin.server === BRIDGE);
+  return retval;
+}
+
+// It has no id of its own, so it is the one sent with the same text that has not been read yet.
+function heardAsYou(desk, content, origin) {
+  // A channel message reaches Claude inside a tag that names the channel.
+  const text = origin.kind === 'channel' ? content.replace(/^<channel\b[^>]*>\s*([\s\S]*?)\s*<\/channel>$/, '$1') : content;
+  const sent = desk.entries.find((entry) => entry.isAsYou && entry.text === text);
+  // Taken out, so that the next one with the same text is matched with a message of its own.
+  if (sent) desk.entries = desk.entries.filter((entry) => entry !== sent);
+  const retval = { kind: 'prompt', text, msgId: sent?.msgId };
+  return retval;
+}
+
 // Prompts and session-to-session messages arrive as user records, or as queued_command attachments when sent mid-turn.
 function incoming(desk, content, origin, isHidden) {
   const text = plainText(content);
@@ -204,6 +242,8 @@ function incoming(desk, content, origin, isHidden) {
     retval = [reportTask(desk, id, origin.body ?? text)];
   } else if (origin?.kind === 'peer' && origin.name === OFFICE) {
     retval = [{ kind: 'prompt', text: origin.body, msgId: origin.msg_id }];
+  } else if (isAsYou(origin)) {
+    retval = [heardAsYou(desk, text, origin)];
   } else if (origin?.kind === 'peer') {
     const from = peerAddress(origin.from, origin.name, origin.verifiedPeerPid);
     retval = [{ kind: 'peer', text: origin.body ?? text.replace(PEER_PREAMBLE, '').trim(), from, msgId: origin.msg_id }];
@@ -384,6 +424,8 @@ function publicDesk({ session }) {
     status: session.status,
     since: session.statusUpdatedAt,
     startedAt: session.startedAt,
+    bridge: bridgeOf(session.pid)?.kind ?? null,
+    asks: asks.get(session.pid) ?? [],
   };
   return retval;
 }
@@ -410,7 +452,14 @@ function poll() {
       closed.set(pid, desk);
     }
   }
-  publish(sessions.flatMap(updateDesk));
+  const entries = sessions.flatMap(updateDesk);
+  // No notice comes when the question is answered in the terminal. It is over once the session no longer waits.
+  for (const [pid, items] of asks) {
+    const open = items.filter(({ at }) => desks.get(pid)?.session.status === 'waiting' || Date.now() - at < ASK_MS);
+    if (open.length) asks.set(pid, open);
+    else asks.delete(pid);
+  }
+  publish(entries);
 }
 
 // --- A day gone by ---
@@ -517,9 +566,17 @@ async function sendDay(query, response) {
 
 // --- What you do on the page ---
 
+// What you wrote, or why it cannot be sent.
+function textOf(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) throw new Error(`Write 1 to ${MAX_TEXT} characters.`);
+  const retval = text.trim();
+  return retval;
+}
+
 // Puts your text into the inbox of a session, the way sessions message each other. Such a message cannot approve a prompt
 // or run a slash command. That there is an inbox is documented, the layout of its lines is not.
-async function say(desk, text) {
+async function say(desk, input) {
+  const text = textOf(input.text);
   const { pid, messagingSocketPath } = desk.session;
   if (!messagingSocketPath) throw new Error('This session has no inbox.');
   const msgId = randomUUID();
@@ -544,7 +601,8 @@ async function cmux(...args) {
 }
 
 // A running session takes a new name at its own prompt, so this types /rename into its cmux tab.
-async function rename(desk, name) {
+async function rename(desk, input) {
+  const name = textOf(input.text);
   const { pid, status, name: oldName } = desk.session;
   if (name === oldName) return;
   if (!SESSION_NAME.test(name)) throw new Error('A name can have up to 100 letters, numbers, spaces and . , _ : # / ( ) + - in it.');
@@ -569,39 +627,205 @@ async function rename(desk, name) {
   if (desk.session.name === oldName) throw new Error('/rename was typed, but the name is still the same. Look at its tab.');
 }
 
-const COMMANDS = new Map([['/say', say], ['/rename', rename]]);
+function bridgeOf(pid) {
+  const bridge = bridges.get(pid);
+  const retval = bridge && Date.now() - bridge.seenAt < BRIDGE_MS ? bridge : undefined;
+  return retval;
+}
 
-// Takes { pid, text }. The answer is empty, or the reason why it did not work.
+function outboxOf(pid) {
+  if (!outbox.has(pid)) outbox.set(pid, { texts: [], verdicts: [] });
+  const retval = outbox.get(pid);
+  return retval;
+}
+
+// Waits until the bridge has taken it. A bridge that has not taken it by then has stopped asking.
+async function handOver(pid, box, item) {
+  const items = outboxOf(pid)[box];
+  items.push(item);
+  const deadline = Date.now() + PICKUP_MS;
+  while (items.includes(item) && Date.now() < deadline) await sleep(100);
+  if (items.includes(item)) {
+    items.splice(items.indexOf(item), 1);
+    throw new Error('The session did not take it. Is it still running with the mod or the channel of the office?');
+  }
+}
+
+// Hands your text to the mod or the channel in the session, which gives it to Claude as if you had typed it there.
+async function asYou(desk, input) {
+  const text = textOf(input.text);
+  const { pid } = desk.session;
+  if (!bridgeOf(pid)) throw new Error('This session runs neither the mod nor the channel of the office.');
+  // Taken is not read: it counts as read when it turns up in the transcript. It is kept before it is handed over,
+  // because the mod can say that it did not reach Claude before the hand-over is over.
+  const entry = { kind: 'prompt', text, msgId: randomUUID(), at: Date.now(), isUnread: true, isAsYou: true };
+  desk.entries = keepRecent([...desk.entries, entry]);
+  try {
+    await handOver(pid, 'texts', { id: entry.msgId, text });
+  } catch (error) {
+    desk.entries = desk.entries.filter((item) => item !== entry);
+    throw error;
+  }
+  publish([{ pid, ...entry }]);
+}
+
+// Your answer to what a session asks you to allow, for its channel to give. Its terminal asks too, and the first answer
+// counts.
+async function answer(desk, { requestId, behavior }) {
+  const { pid } = desk.session;
+  const ask = asks.get(pid)?.find((item) => item.requestId === requestId);
+  if (!ask) throw new Error('That question is no longer open.');
+  if (behavior !== 'allow' && behavior !== 'deny') throw new Error('Answer allow or deny.');
+  if (bridgeOf(pid)?.kind !== 'channel') throw new Error('The channel of this session is not answering.');
+  await handOver(pid, 'verdicts', { requestId, behavior });
+  asks.set(pid, asks.get(pid).filter((item) => item !== ask));
+  publish([]);
+}
+
+const COMMANDS = new Map([['/say', say], ['/rename', rename], ['/as-you', asYou], ['/verdict', answer]]);
+// What only you can do, once you have signed in.
+const PRIVILEGED = new Set(['/as-you', '/verdict']);
+
+async function readJson(request) {
+  let body = '';
+  for await (const chunk of request.setEncoding('utf8')) {
+    body += chunk;
+    if (body.length > MAX_BODY) throw new Error('That is too long.');
+  }
+  const retval = JSON.parse(body);
+  return retval;
+}
+
+// Takes { pid, ... }. The answer is empty, or the reason why it did not work.
 async function obey(command, request, response) {
   let problem = '';
   try {
-    let body = '';
-    for await (const chunk of request.setEncoding('utf8')) {
-      body += chunk;
-      if (body.length > MAX_BODY) throw new Error('That is too long.');
-    }
-    const { pid, text } = JSON.parse(body);
+    const { pid, ...input } = await readJson(request);
     // What the last poll saw can be a second old, and a question can have opened since then.
     poll();
     const desk = desks.get(pid);
     if (!desk) throw new Error('This session has closed.');
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) throw new Error(`Write 1 to ${MAX_TEXT} characters.`);
-    await command(desk, text.trim());
+    await command(desk, input);
   } catch (error) {
     problem = error.message;
   }
   response.writeHead(problem ? 400 : 204, { 'Content-Type': 'text/plain; charset=utf-8' }).end(problem);
 }
 
+// --- Signing in ---
+
+// Made once, and kept, so that the link that the office prints stays the same.
+function ownToken() {
+  fs.mkdirSync(OFFICE_DIR, { recursive: true, mode: 0o700 });
+  // A folder that was there already can have been made open to others.
+  fs.chmodSync(OFFICE_DIR, 0o700);
+  if (!fs.existsSync(TOKEN_FILE)) fs.writeFileSync(TOKEN_FILE, randomBytes(32).toString('hex'), { mode: 0o600 });
+  const retval = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  return retval;
+}
+
+function isToken(text) {
+  const [given, own] = [Buffer.from(text), Buffer.from(TOKEN)];
+  const retval = given.length === own.length && timingSafeEqual(given, own);
+  return retval;
+}
+
+function isSignedIn(request) {
+  const retval = isToken(/(?:^|;\s*)office=([0-9a-f]+)/.exec(request.headers.cookie ?? '')?.[1] ?? '');
+  return retval;
+}
+
+// The link that the office prints when it starts. Opening it once lets this browser do what only you can do.
+function signIn(query, response) {
+  if (isToken(query.get('token') ?? '')) {
+    // shortcut: browsers send a cookie to every port of localhost, so another server there gets it once you open it.
+    // Keep the key in the page's own storage instead if the office is ever to run where others have accounts.
+    const cookie = `office=${TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;
+    response.writeHead(303, { Location: '/', 'Set-Cookie': cookie, 'Cache-Control': 'no-store' }).end();
+  } else {
+    response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('This is not the link that the office printed.');
+  }
+}
+
+// --- The bridges: the mod and the channel of the office, in the sessions that run them ---
+// Each asks the office every second for what you wrote as you, over the socket. Each says which session it is in.
+
+// The channel tells what its session asks you to allow, with Claude Code's own words for it.
+function noteAsk(pid, { requestId, tool, description, preview }) {
+  if (![requestId, tool, description, preview].every((value) => typeof value === 'string')) throw new Error('An ask has four texts.');
+  const ask = { requestId, tool, description: clip(description, MAX_TEXT), preview: clip(preview, MAX_TEXT), at: Date.now() };
+  asks.set(pid, [...(asks.get(pid) ?? []), ask]);
+  publish([]);
+}
+
+// The mod could not give it to Claude: for one, after you stopped the session and have typed nothing in it since.
+function noteDrop(pid, { id, reason }) {
+  const desk = desks.get(pid);
+  const sent = desk?.entries.find((entry) => entry.isAsYou && entry.msgId === id);
+  if (!sent) return;
+  const entry = { kind: 'prompt', text: sent.text, msgId: id, at: Date.now(), failed: clip(String(reason), MAX_DETAIL) };
+  desk.entries = keepRecent([...desk.entries.filter((item) => item !== sent), entry]);
+  publish([{ pid, ...entry }]);
+}
+
+async function bridgeRequest(request, response) {
+  const { pathname, searchParams } = new URL(request.url, 'http://office');
+  const pid = Number(searchParams.get('pid'));
+  const kind = searchParams.get('kind');
+  let [status, body] = [204, ''];
+  try {
+    if (!Number.isSafeInteger(pid)) {
+      [status, body] = [400, 'Say which session: pid.'];
+    } else if (pathname === '/next' && (kind === 'mod' || kind === 'channel')) {
+      bridges.set(pid, { kind, seenAt: Date.now() });
+      const box = outboxOf(pid);
+      // Only a channel can give an answer to a question.
+      [status, body] = [200, JSON.stringify({ texts: box.texts.splice(0), verdicts: kind === 'channel' ? box.verdicts.splice(0) : [] })];
+    } else if (pathname === '/ask' && request.method === 'POST') {
+      noteAsk(pid, await readJson(request));
+    } else if (pathname === '/dropped' && request.method === 'POST') {
+      noteDrop(pid, await readJson(request));
+    } else {
+      status = 404;
+    }
+  } catch (error) {
+    [status, body] = [400, error.message];
+  }
+  response.writeHead(status, { 'Content-Type': status === 200 ? 'application/json' : 'text/plain; charset=utf-8' }).end(body);
+}
+
+// One office at a time can have the socket. One that is left from an office that has stopped is taken over.
+function openBridges() {
+  const server = http.createServer(bridgeRequest);
+  server.on('error', (error) => {
+    // The page does not need the socket, so the office goes on without it.
+    if (error.code !== 'EADDRINUSE') {
+      console.error(`The mod and the channel cannot reach this office: ${error.message}`);
+      return;
+    }
+    const probe = net.connect(SOCKET);
+    probe.on('connect', () => {
+      probe.destroy();
+      console.error('Another office has the socket for the mod and the channel. They reach that one, not this one.');
+    });
+    probe.on('error', () => {
+      fs.rmSync(SOCKET, { force: true });
+      server.listen(SOCKET);
+    });
+  });
+  server.listen(SOCKET);
+}
+
 // --- HTTP ---
 
-function openStream(response) {
+function openStream(request, response) {
   poll();
   recallClosed();
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
   const snapshotOf = (items) => items.map((desk) => ({ ...publicDesk(desk), entries: desk.entries }));
   const recent = [...closed.values()].filter(({ entries }) => Date.now() - entries.at(-1)?.at < DAY_MS);
-  send(response, 'snapshot', { desks: snapshotOf([...desks.values()]), closed: snapshotOf(recent) });
+  const snapshot = { desks: snapshotOf([...desks.values()]), closed: snapshotOf(recent), isSignedIn: isSignedIn(request) };
+  send(response, 'snapshot', snapshot);
   clients.add(response);
   response.on('close', () => clients.delete(response));
 }
@@ -616,10 +840,15 @@ function handle(request, response) {
   } else if (command && !ALLOWED_ORIGINS.has(request.headers.origin)) {
     // Any website can send something to localhost without seeing the answer. The browser always says which one it was.
     response.writeHead(403).end();
+  } else if (PRIVILEGED.has(request.url) && !isSignedIn(request)) {
+    response.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' })
+      .end('Sign in first: open the link that the office printed when it started.');
   } else if (command) {
     obey(command, request, response);
   } else if (request.url === '/events') {
-    openStream(response);
+    openStream(request, response);
+  } else if (pathname === '/login') {
+    signIn(searchParams, response);
   } else if (pathname === '/day') {
     sendDay(searchParams, response);
   } else if (asset) {
@@ -639,7 +868,15 @@ if (!fs.existsSync(REGISTRY_DIR)) {
   process.exit(1);
 }
 
-http.createServer(handle).listen(PORT, '127.0.0.1', () => console.log(`Corner Office: http://localhost:${PORT}`));
+const TOKEN = ownToken();
+// What `claude --mcp-config` reads, to start the channel of this office in a session.
+const channel = { command: process.execPath, args: [path.join(import.meta.dirname, 'channel', 'channel.mjs')] };
+fs.writeFileSync(MCP_CONFIG, `${JSON.stringify({ mcpServers: { [BRIDGE]: channel } }, null, 2)}\n`, { mode: 0o600 });
+openBridges();
+http.createServer(handle).listen(PORT, '127.0.0.1', () => {
+  console.log(`Corner Office: http://localhost:${PORT}`);
+  console.log(`To write as you, and to answer for you, open this once: http://localhost:${PORT}/login?token=${TOKEN}`);
+});
 setInterval(() => {
   if (clients.size) poll();
 }, POLL_MS);

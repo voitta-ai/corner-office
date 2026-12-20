@@ -67,7 +67,7 @@ export function linkChains(desks) {
       const { kind, at, text, msgId } = entry;
       if (kind === 'stop') {
         isDone = true;
-      } else if (kind === 'prompt') {
+      } else if (kind === 'prompt' && !entry.failed) {
         const step = add({ from: YOU, to: me, at, text, msgId, readAt: entry.isUnread ? null : at, entry }, isDone ? null : heard.at(-1));
         if (step.readAt) hear(step);
       } else if (kind === 'peer') {

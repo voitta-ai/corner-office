@@ -60,6 +60,45 @@ too, and it answers in its own conversation.
 - A session at work reads it between two steps. Until then it is marked "not read yet".
 - A session that skips permission prompts holds it, and asks in its own terminal whether to let it in.
 
+## Writing as you, and answering for you
+
+To have what you write reach Claude as if you had typed it, start the session with the mod or the channel of the
+office, and sign in. With the channel, the page also shows when the session asks to run a tool, and you can answer.
+
+**Sign in.** When the office starts, it prints a link. Open it once in your browser. Until you do, the page has no
+"As you" and no Allow or Deny.
+
+**The mod**, in `mod/`, is a [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview). Start a session with it:
+
+```bash
+claude --plugin-dir <this folder>/mod
+```
+
+**The channel**, in `channel/`, is an MCP server that is a [channel](https://code.claude.com/docs/en/channels). The
+office writes its config to `~/.corner-office/mcp.json` when it starts. Start a session with it:
+
+```bash
+claude --mcp-config ~/.corner-office/mcp.json --dangerously-load-development-channels server:corner-office
+```
+
+Claude Code asks you to confirm that the channel is for local development.
+
+Once a session runs one of them, its desk says "with the mod" or "with the channel". Check "As you" beside Send, and
+what you send goes to Claude as yours. A session with the channel that asks to run a tool shows what it would run on
+the page, with Allow and Deny. Its terminal asks too, and the first answer counts. An answer counts for that call only.
+
+| | The mod | The channel |
+|---|---|---|
+| What you send as you | Claude reads it as typed by you. | Claude reads it in a `<channel source="corner-office">` tag, with the channel's instructions to take it as yours. |
+| Permission prompts | Not answered from the page. | Tool approvals. Not questions, plan approvals or trust dialogs. |
+| Needs | Your organization lets you load mods of your own (no `allowManagedModsOnly`), and allows WebFetch, whose policy also covers the requests of a mod. | Channels are a research preview, for interactive sessions signed in through claude.ai or a Console API key, not on Bedrock, Google Cloud or Foundry. On Team and Enterprise plans, the organization has to turn them on. |
+
+- After you stop a turn with Esc, the mod can give Claude nothing until you type in its terminal. The page says that
+  your message was not delivered, and why.
+- What you send counts as read when it shows in the session's transcript. Until then it is marked "not read yet".
+- The mod and the channel reach the office over a socket in `~/.corner-office`, a folder that only you can open, so
+  they need no key.
+
 ## Renaming a session
 
 Rename types `/rename` and the new name into the terminal of the session. That works in [cmux](https://cmux.com) only:
@@ -98,12 +137,15 @@ the messages that the office puts into an inbox.
 ## Privacy
 
 The page shows live conversations in full, including anything secret that was pasted into them. A review shows the
-conversations of a whole day, those of closed sessions too. The server writes no files, listens on 127.0.0.1 only, and
-refuses requests made under any other host name. It takes messages and names from its own page only, so a website that
-you visit cannot send any.
+conversations of a whole day, those of closed sessions too. The server listens on 127.0.0.1 only, and refuses requests
+made under any other host name. It takes messages and names from its own page only, so a website that you visit cannot
+send any. It writes only to `~/.corner-office`, a folder that only you can open: the key that the sign-in link holds,
+the config of the channel, and the socket of the mod and the channel.
 
-It has no login. While it runs, another account on the same machine could read your conversations and write to your
-sessions, so do not run it on a machine that you share.
+Signing in guards only writing as you and answering permission prompts. Reading the page and writing to a session as a
+teammate need no sign-in. So while the office runs, another account on the same machine could do both. And browsers
+send a cookie to every port of a host, so a server of theirs on localhost would get your sign-in if you opened it. Do
+not run the office on a machine that you share.
 
 ## Prior art
 
@@ -114,6 +156,9 @@ sessions, so do not run it on a machine that you share.
 - [KbWen/agent-virtual-office](https://github.com/KbWen/agent-virtual-office) (MIT): not used, needs hooks installed.
 - [bugraskl/claude-code-office](https://github.com/bugraskl/claude-code-office) (MIT): not used, reads transcripts only,
   and those do not record permission prompts.
+- [modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk) (MIT): the channel is
+  checked against its clients, 1.x and 2.x. Its server is not used: 17 dependencies for the few messages that a channel
+  needs.
 
 ## License
 

@@ -223,11 +223,11 @@ button {
 
 #play { margin-top: 10px; }
 
-#play, form button { padding: 5px 16px 6px; border-radius: 6px; background: var(--ink); color: #fff6e4; font-weight: 600; }
+#play, form button, .ask button { padding: 5px 16px 6px; border-radius: 6px; background: var(--ink); color: #fff6e4; font-weight: 600; }
 
-#play:hover, form button:hover { background: #3a3150; }
+#play:hover, form button:hover, .ask button:hover { background: #3a3150; }
 
-form button:disabled { opacity: 0.5; cursor: default; }
+form button:disabled, .ask button:disabled { opacity: 0.5; cursor: default; }
 
 form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 
@@ -241,6 +241,24 @@ textarea { resize: none; field-sizing: content; max-height: 40vh; }
 #name { margin: 9px 0 8px; }
 
 #say { padding: 12px 20px 14px; border-top: 3px double var(--rule); }
+
+#as-you { display: flex; align-items: center; gap: 6px; font: 12px var(--memo); color: var(--muted); }
+
+#as-you input { flex: none; margin: 0; }
+
+/* What a session asks you to allow */
+
+#asks { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; border-top: 3px double var(--rule); }
+
+.ask { display: grid; gap: 6px; padding: 10px 20px 10px 14px; border-left: 6px solid var(--waiting); border-bottom: 1px solid var(--paper-shade); }
+
+.ask strong { font: 12px/1.6 var(--memo); overflow-wrap: anywhere; }
+
+.ask pre { margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--code); }
+
+.ask .route { justify-content: flex-start; }
+
+.ask .hint { font-size: 12px; color: var(--muted); }
 
 #list { flex: 1; min-height: 0; overflow-y: auto; }
 

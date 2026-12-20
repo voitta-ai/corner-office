@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
 
       - name: Syntax
-        run: for file in server.mjs public/*.js; do node --check "$file"; done
+        run: for file in server.mjs channel/*.mjs public/*.js; do node --check "$file"; done
 
       - name: Serves the office to this machine only
         run: |
