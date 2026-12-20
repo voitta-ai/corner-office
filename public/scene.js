@@ -29,7 +29,9 @@ let focus = [];
 let size = { width: 1, height: 1 };
 let clock = 0;
 let last = 0;
+let frames = 0;
 let isCut = true;
+let isStale = true;
 let lastPointed = -Infinity;
 
 // --- Where things are on the screen ---
@@ -41,7 +43,7 @@ export function project(x, y, z) {
 }
 
 function placeLabels() {
-  for (const { at, rig, seat, button, speech, label, isSitting } of figures.values()) {
+  for (const { at, rig, seat, button, bubble, speech, label, isSitting } of figures.values()) {
     if (button) {
       const { x, y, depth } = project(seat.x, 0.77, seat.z + 0.3);
       const metre = project(seat.x, 1.77, seat.z + 0.3);
@@ -52,7 +54,9 @@ function placeLabels() {
       button.style.zIndex = Math.round((1 - depth) * 100000);
     }
     const { x, y } = project(at.x, (at.y ?? 0) + (isSitting ? rig.sittingHeight : rig.height) + 0.08, at.z);
-    label.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    for (const tag of [label, bubble]) if (tag) tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+    // What someone says out loud replaces what they are working on, and so does being away from the desk.
+    bubble?.classList.toggle('quiet', !isSitting || Boolean(speech.textContent));
     if (speech.textContent) {
       const side = speech.offsetWidth / 2 + 6;
       const place = { x: Math.max(side, Math.min(size.width - side, x)), y: Math.max(speech.offsetHeight + 6, y) };
@@ -69,6 +73,7 @@ function placeLabels() {
 export function pin(tag, point) {
   floor.append(tag);
   pins.set(tag, point);
+  isStale = true;
   const retval = () => {
     pins.delete(tag);
     tag.remove();
@@ -168,6 +173,7 @@ export function addFigure(id, { rig, home, rest, name = '', kind }) {
   };
   figures.set(id, retval);
   world.add(rig.mesh);
+  isStale = true;
   return retval;
 }
 
@@ -228,7 +234,7 @@ function layOut(count) {
   }
 }
 
-// Gives every session a desk: { id, seed, pose, hasMail, button } each. Those who are here keep their seat, unless the
+// Gives every session a desk: { id, seed, pose, hasMail, button, bubble } each. Those who are here keep their seat, unless the
 // room has to grow.
 export function seatDesks(desks) {
   const live = new Set(desks.map(({ id }) => id));
@@ -239,13 +245,13 @@ export function seatDesks(desks) {
   const free = desks.filter(({ id }) => !figures.has(id));
   const indexes = Array.from({ length: desks.length + taken.size }, (_, index) => index).filter((index) => !taken.has(index));
   layOut(Math.max(desks.length, ...[...taken].map((index = 0) => index + 1), ...free.map((_, i) => indexes[i] + 1)));
-  free.forEach(({ id, seed, button }, i) => {
+  free.forEach(({ id, seed, button, bubble }, i) => {
     const seat = { ...plan.seats[indexes[i]], index: indexes[i] };
     const figure = addFigure(id, { rig: buildPerson(seed), home: { x: seat.x, z: seat.z, yaw: 0, isSeat: true }, rest: 'coffee', kind: 'desk' });
     const desk = buildDesk(seed);
     desk.position.set(seat.x, 0, seat.z);
     world.add(desk);
-    Object.assign(figure, { seat, desk, button, seed });
+    Object.assign(figure, { seat, desk, button, bubble, seed });
   });
   for (const { id, seed, pose, hasMail } of desks) {
     const figure = figures.get(id);
@@ -262,6 +268,7 @@ export function seatDesks(desks) {
     spill.material.opacity = opacity;
     lamp.visible = pose !== 'asleep';
   }
+  isStale = true;
 }
 
 // --- Frames ---
@@ -292,7 +299,7 @@ function moveFigure(figure, seconds) {
 function tick(now) {
   requestAnimationFrame(tick);
   const isBusy = [...figures.values()].some(({ rest }) => rest === 'typing' || rest === 'waving');
-  const gap = reducedMotion.matches ? 400 : isCut || view.isMoving ? 0 : Math.min(isBusy ? 32 : 80, ...beats.values());
+  const gap = reducedMotion.matches ? 400 : isCut || view.isMoving ? 0 : Math.min(isBusy ? 48 : 96, ...beats.values());
   if (now - last < gap || !plan) return;
   const seconds = Math.min(reducedMotion.matches ? 0.5 : 0.1, (now - last) / 1000);
   last = now;
@@ -300,7 +307,13 @@ function tick(now) {
   for (const beat of [...beats.keys()]) beat(seconds);
   for (const figure of figures.values()) moveFigure(figure, reducedMotion.matches ? 0 : seconds);
   view.isMoving = moveCamera(seconds);
-  placeLabels();
+  frames += 1;
+  // People who sit and type hardly change their shadow, and their labels stay where they are.
+  if (gap === 0 || reducedMotion.matches || isStale || frames % 8 === 0) {
+    renderer.shadowMap.needsUpdate = true;
+    placeLabels();
+    isStale = false;
+  }
   renderer.render(world, camera);
 }
 
@@ -343,6 +356,7 @@ export function openScene(canvas, container) {
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   reflect();
   new ResizeObserver(() => {
     size = { width: floor.clientWidth, height: floor.clientHeight };

@@ -177,29 +177,31 @@ function sendHome() {
     });
     figure.rig.mesh.scale.setScalar(1);
     if (figure.kind !== 'robot') figure.host = null;
-    setSpeech(figure, '');
+    figure.speech.textContent = '';
   }
 }
 
 // --- Talking ---
 
-function setSpeech(figure, words) {
-  figure.speech.textContent = words;
-  figure.button?.classList.toggle('speaking', Boolean(words));
+// What fits in a speech bubble: the first paragraph, or the start of it.
+function gist(text) {
+  const start = text.split(/\n\s*\n/)[0].slice(0, MAX_WORDS).trimEnd();
+  const retval = start.length < text.length ? `${start}...` : start;
+  return retval;
 }
 
 // Gives back what ends it. By then the speaker may be saying something else, and that stays.
 function say(figure, text) {
-  const words = text.length > MAX_WORDS ? `${text.slice(0, MAX_WORDS).trimEnd()}...` : text;
-  setSpeech(figure, words);
+  const words = gist(text);
+  figure.speech.textContent = words;
   const hush = () => {
-    if (figure.speech.textContent === words) setSpeech(figure, '');
+    if (figure.speech.textContent === words) figure.speech.textContent = '';
   };
   return hush;
 }
 
 function timeToRead(text) {
-  const retval = 1.5 + Math.min(text.length, MAX_WORDS) * 0.025;
+  const retval = 1.5 + gist(text).length * 0.025;
   return retval;
 }
 
@@ -326,25 +328,22 @@ async function performStep(step, delay, names) {
   robots.forEach((robot) => { robot.cues += 1; });
   await live.play(delay);
   const [speaker, listener] = [figures.get(step.from), figures.get(step.to)];
-  const isFree = (figure) => {
-    const retval = Boolean(figure) && !figure.isActing && (!figure.host || figure.kind === 'robot');
-    return retval;
-  };
-  // Whoever is on their feet or has a visitor sends a letter, and so does the fourth one who wants to see the same person.
-  if (isFree(speaker) && isFree(listener) && !guestsOf(speaker).length && guestsOf(listener).length < GUEST_SPOTS.length) {
+  if (!speaker || speaker.isActing) {
+    await post(live, step);
+  } else {
+    // Nobody leaves a visitor alone, goes to see someone who is out, or stands in line behind three others.
+    const canMeet = listener && !listener.isActing && !guestsOf(speaker).length && guestsOf(listener).length < GUEST_SPOTS.length;
     const watch = (people) => {
-      if (speaker.kind === 'desk' && listener.kind === 'desk') meetings.set(step, people);
+      if (canMeet && speaker.kind === 'desk' && listener.kind === 'desk') meetings.set(step, people);
       aim();
     };
     speaker.isActing = true;
     watch([step.from, step.to]);
-    await act(live, step, { onMeet: (host) => watch([host.id]) });
+    await act(live, step, { isLetter: !canMeet, onMeet: (host) => watch([host.id]) });
     meetings.delete(step);
     aim();
     if (speaker.host && speaker.kind !== 'robot') await goHome(live, speaker);
     speaker.isActing = false;
-  } else {
-    await post(live, step);
   }
   robots.forEach((robot) => { robot.cues -= 1; });
   syncRobots(helpers);

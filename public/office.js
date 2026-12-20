@@ -99,9 +99,9 @@ function newDesk(pid) {
   const button = element('button', 'desk');
   button.type = 'button';
   const [bubble, nameLabel, statusLabel] = [element('span', 'bubble'), element('strong'), element('span', 'status')];
-  button.append(bubble, element('span', 'plate', nameLabel, statusLabel));
+  button.append(element('span', 'plate', nameLabel, statusLabel));
   button.addEventListener('click', () => show({ name: 'desk', pid }));
-  seats.append(element('li', '', button));
+  seats.append(element('li', '', button, bubble));
   const retval = { pid, entries: [], button, bubble, nameLabel, statusLabel };
   return retval;
 }
@@ -165,7 +165,8 @@ function renderFloor() {
   const sorted = [...desks.values()].sort((a, b) => activity(b) - activity(a));
   seatDesks(sorted.map((desk) => {
     const id = deskId(desk.pid);
-    const retval = { id, seed: desk.sessionId, pose: poseOf(desk), hasMail: unread.has(id), button: desk.button };
+    const { button, bubble } = desk;
+    const retval = { id, seed: desk.sessionId, pose: poseOf(desk), hasMail: unread.has(id), button, bubble };
     return retval;
   }));
   for (const desk of sorted) {
