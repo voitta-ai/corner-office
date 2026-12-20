@@ -1,6 +1,6 @@
 {
   "name": "corner-office",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A virtual office for the Claude Code sessions running on your machine",
   "license": "MIT",
   "repository": "github:voitta-ai/corner-office",
