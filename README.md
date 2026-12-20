@@ -13,8 +13,10 @@ OpenClaw agents.
 npx github:voitta-ai/corner-office
 ```
 
-Then open http://localhost:4200. From a clone, run `npm install` once, then `npm start`. It needs Node 20.11 or later.
-Set `PORT` to use another port, and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
+Then open http://localhost:4200. To exit, press Ctrl+C in the terminal where it runs.
+
+From a clone, run `npm install` once, then `npm start`. It needs Node 20.11 or later. Set `PORT` to use another port,
+and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
 
 ## What you see
 
