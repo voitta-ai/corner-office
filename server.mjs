@@ -5,32 +5,37 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { keepRecent } from './public/chains.js';
 
 const PORT = Number(process.env.PORT) || 4200;
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const REGISTRY_DIR = path.join(CLAUDE_DIR, 'sessions');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
+const THREE_DIR = path.dirname(fileURLToPath(import.meta.resolve('three')));
 
 const POLL_MS = 1000;
 const FIRST_WINDOW = 2 * 1024 * 1024;
 const MAX_WINDOW = 32 * 1024 * 1024;
 const ENOUGH_MESSAGES = 30;
-const MAX_ENTRIES = 400;
 const MAX_TEXT = 20000;
 const MAX_DETAIL = 200;
 const NEWLINE = 10;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const PEER_PREAMBLE = 'Another Claude session sent a message:';
 
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const ASSETS = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/office.js', ['office.js', 'text/javascript; charset=utf-8']],
-  ['/art.js', ['art.js', 'text/javascript; charset=utf-8']],
-  ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/', path.join(PUBLIC_DIR, 'index.html')],
+  ...fs.readdirSync(PUBLIC_DIR).filter((file) => path.extname(file) in TYPES).map((file) => [`/${file}`, path.join(PUBLIC_DIR, file)]),
+  ...['three.module.js', 'three.core.js'].map((file) => [`/${file}`, path.join(THREE_DIR, file)]),
 ]);
 
 const desks = new Map();
+const closed = new Map();
 const clients = new Set();
 let lastState = '';
 
@@ -67,10 +72,16 @@ function readRegistry() {
 
 // --- Transcripts: ~/.claude/projects/<folder>/<sessionId>.jsonl ---
 
+function listTranscripts() {
+  const retval = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true })
+    .filter((folder) => folder.isDirectory())
+    .flatMap(({ name }) => fs.readdirSync(path.join(PROJECTS_DIR, name)).map((file) => path.join(PROJECTS_DIR, name, file)))
+    .filter((file) => file.endsWith('.jsonl'));
+  return retval;
+}
+
 function findTranscript(sessionId) {
-  const retval = fs.readdirSync(PROJECTS_DIR)
-    .map((folder) => path.join(PROJECTS_DIR, folder, `${sessionId}.jsonl`))
-    .find((file) => fs.existsSync(file));
+  const retval = listTranscripts().find((file) => path.basename(file) === `${sessionId}.jsonl`);
   return retval;
 }
 
@@ -89,12 +100,12 @@ function plainText(content) {
   return retval;
 }
 
-// A session is addressed as uds:/tmp/cc-socks/<pid>.sock, or by name.
+// A session is addressed as uds:/tmp/cc-socks/<pid>.sock, or by name, with a [ref] if two share the name.
 function peerAddress(address, name, verifiedPid) {
   const socketPid = /^uds:.*\/(\d+)\.sock$/.exec(address)?.[1];
   const retval = {
     pid: socketPid ? Number(socketPid) : verifiedPid ?? null,
-    name: name ?? (socketPid ? null : address),
+    name: name ?? (socketPid ? null : address.replace(/ \[[0-9a-f]+\]$/, '')),
   };
   return retval;
 }
@@ -112,18 +123,77 @@ function typedByUser(text, hasOrigin) {
   return retval;
 }
 
+// --- Helpers: the subagents that a session hands work to ---
+// desk.calls holds each call by its tool_use id. desk.helpers finds a helper's call by its agent id or given name.
+
+function startTask(desk, id, helper, text) {
+  desk.calls.set(id, { helper, hasReported: false, isDone: false });
+  const retval = { kind: 'task', id, helper, text };
+  return retval;
+}
+
+function reportTask(desk, id, text) {
+  const call = desk.calls.get(id);
+  call.hasReported = true;
+  const retval = { kind: 'report', id, helper: call.helper, text };
+  return retval;
+}
+
+function endTask(desk, id, text) {
+  const call = desk.calls.get(id);
+  const retval = [];
+  if (call && !call.isDone) {
+    // The last report of a background helper comes just before the notice that it is done, and has the same text.
+    if (text && !call.hasReported) retval.push(reportTask(desk, id, text));
+    retval.push({ kind: 'done', id });
+    call.isDone = true;
+  }
+  return retval;
+}
+
+// The result of a call says whether a message was really sent, and what a helper came back with.
+function settle(desk, block, result) {
+  const id = block.tool_use_id;
+  const call = desk.calls.get(id);
+  let retval = [];
+  if (call?.to) {
+    retval = [{ kind: 'sent', text: call.text, to: call.to, msgId: result?.msg_id, failed: !result?.success }];
+    desk.calls.delete(id);
+  } else if (call) {
+    if (result?.agentId) desk.helpers.set(result.agentId, id);
+    const report = result?.inlineHandback ?? result;
+    const text = report?.handbackReport?.text ?? plainText(report?.content ?? (block.is_error ? block.content : ''));
+    // A teammate gets a session of its own, and with it a desk.
+    if (result?.status !== 'async_launched') retval = endTask(desk, id, text);
+  }
+  return retval;
+}
+
+// --- What was said ---
+
 // Prompts and session-to-session messages arrive as user records, or as queued_command attachments when sent mid-turn.
-function incoming(content, origin, isHidden) {
+function incoming(desk, content, origin, isHidden) {
   const text = plainText(content);
-  let retval = null;
-  if (origin?.kind === 'peer') {
-    retval = { kind: 'peer', text: origin.body ?? text, from: peerAddress(origin.from, origin.name, origin.verifiedPeerPid) };
+  let retval = [];
+  if (origin?.kind === 'task-notification') {
+    const agentId = /<task-id>(.*?)<\/task-id>/.exec(text)?.[1];
+    retval = endTask(desk, desk.helpers.get(agentId), /<result>(.*?)<\/result>/s.exec(text)?.[1] ?? '');
+  } else if (origin?.kind === 'peer' && origin.senderTaskId) {
+    const id = desk.helpers.get(origin.senderTaskId) ?? origin.senderTaskId;
+    // Its start may be further back than the part of the transcript that was read.
+    if (!desk.calls.has(id)) startTask(desk, id, origin.name ?? 'helper', '');
+    retval = [reportTask(desk, id, origin.body ?? text)];
+  } else if (origin?.kind === 'peer') {
+    const from = peerAddress(origin.from, origin.name, origin.verifiedPeerPid);
+    retval = [{ kind: 'peer', text: origin.body ?? text.replace(PEER_PREAMBLE, '').trim(), from, msgId: origin.msg_id }];
   } else if (!origin && text.startsWith(PEER_PREAMBLE)) {
     // Older Claude Code versions did not record the sender. Without this it would pass for the user's own words.
-    retval = { kind: 'peer', text: text.slice(PEER_PREAMBLE.length).trim(), from: { pid: null, name: 'another session' } };
+    retval = [{ kind: 'peer', text: text.slice(PEER_PREAMBLE.length).trim(), from: { pid: null, name: 'another session' } }];
+  } else if (text.startsWith('[Request interrupted')) {
+    retval = [{ kind: 'stop' }];
   } else if (origin?.kind === 'human' || (!origin && !isHidden)) {
     const typed = typedByUser(text, Boolean(origin));
-    if (typed) retval = { kind: 'prompt', text: typed };
+    if (typed) retval = [{ kind: 'prompt', text: typed }];
   }
   return retval;
 }
@@ -143,43 +213,56 @@ function questionText({ questions }) {
   return retval;
 }
 
-function outgoing(block, message) {
+function outgoing(desk, block, message) {
+  const { id, name, input } = block;
   let retval = null;
   if (block.type === 'text' && block.text.trim()) {
     retval = { kind: 'reply', text: block.text.trim(), final: message.stop_reason === 'end_turn' };
-  } else if (block.type === 'tool_use' && block.name === 'AskUserQuestion') {
-    retval = { kind: 'reply', text: questionText(block.input), final: true };
-  } else if (block.type === 'tool_use' && block.name === 'SendMessage' && typeof block.input.message === 'string') {
-    retval = { kind: 'sent', text: block.input.message, to: peerAddress(String(block.input.to)) };
-  } else if (block.type === 'tool_use') {
-    retval = { kind: 'tool', tool: block.name, text: toolDetail(block.input) };
+  } else if (block.type !== 'tool_use') {
+    retval = null;
+  } else if (name === 'AskUserQuestion') {
+    retval = { kind: 'reply', text: questionText(input), final: true, asks: true };
+  } else if (name === 'Agent') {
+    retval = startTask(desk, id, input.name ?? input.subagent_type ?? 'helper', `${input.description ?? ''}\n\n${input.prompt ?? ''}`.trim());
+    if (input.name) desk.helpers.set(input.name, id);
+  } else if (name === 'SendMessage' && typeof input.message === 'string') {
+    const helper = desk.calls.get(desk.helpers.get(input.to))?.helper;
+    if (helper) retval = startTask(desk, id, helper, input.message);
+    else desk.calls.set(id, { text: input.message, to: peerAddress(String(input.to)) });
+  } else {
+    retval = { kind: 'tool', tool: name, text: toolDetail(input) };
   }
   return retval;
 }
 
-function entriesOf(record) {
+function entriesOf(desk, record) {
   let found = [];
   if (record.isSidechain) {
     found = [];
   } else if (record.type === 'assistant') {
-    found = record.message.content.map((block) => outgoing(block, record.message));
+    found = record.message.content.map((block) => outgoing(desk, block, record.message));
   } else if (record.type === 'user' && record.toolUseResult?.answers) {
     found = [{ kind: 'prompt', text: Object.values(record.toolUseResult.answers).join('\n') }];
   } else if (record.type === 'user') {
-    found = [incoming(record.message.content, record.origin, record.isMeta || record.isCompactSummary)];
+    const { content } = record.message;
+    const results = Array.isArray(content) ? content.filter((block) => block.type === 'tool_result') : [];
+    found = [
+      ...results.flatMap((block) => settle(desk, block, record.toolUseResult)),
+      ...incoming(desk, content, record.origin, record.isMeta || record.isCompactSummary),
+    ];
   } else if (record.type === 'attachment' && record.attachment.type === 'queued_command') {
     const { prompt, origin, commandMode } = record.attachment;
-    found = [incoming(prompt, origin, commandMode !== 'prompt')];
+    found = incoming(desk, prompt, origin, commandMode !== 'prompt');
   }
   const at = Date.parse(record.timestamp);
-  const retval = found.filter(Boolean).map((entry) => ({ ...entry, text: clip(entry.text, MAX_TEXT), at }));
+  const retval = found.filter(Boolean).map((entry) => ({ ...entry, text: clip(entry.text ?? '', MAX_TEXT), at }));
   return retval;
 }
 
-function parseLine(line) {
+function parseLine(desk, line) {
   let retval = [];
   try {
-    retval = entriesOf(JSON.parse(line));
+    retval = entriesOf(desk, JSON.parse(line));
   } catch (error) {
     // The transcript format is Claude Code's own and changes between versions: lose one line, not the office.
     // Not error.message: it quotes the line, which is private text.
@@ -188,9 +271,9 @@ function parseLine(line) {
   return retval;
 }
 
-function readEntries(file, start, size, startsMidLine = false) {
+function readEntries(desk, start, size, startsMidLine = false) {
   const buffer = Buffer.alloc(size - start);
-  const fd = fs.openSync(file, 'r');
+  const fd = fs.openSync(desk.file, 'r');
   try {
     fs.readSync(fd, buffer, 0, buffer.length, start);
   } finally {
@@ -199,18 +282,20 @@ function readEntries(file, start, size, startsMidLine = false) {
   // A line still being written has no newline yet: stop before it, and read it whole next time.
   const end = buffer.lastIndexOf(NEWLINE) + 1;
   const begin = startsMidLine ? buffer.indexOf(NEWLINE) + 1 : 0;
-  const entries = buffer.toString('utf8', begin, end).split('\n').filter(Boolean).flatMap(parseLine);
+  const entries = buffer.toString('utf8', begin, end).split('\n').filter(Boolean).flatMap((line) => parseLine(desk, line));
   const retval = { entries, offset: start + end };
   return retval;
 }
 
 // Most of a transcript is hook and request records, so widen the window until it holds a conversation.
-function readTail(file, size) {
+function readTail(desk, size) {
   let retval;
   let window = FIRST_WINDOW;
   for (;;) {
     const start = Math.max(0, size - window);
-    retval = readEntries(file, start, size, start > 0);
+    desk.calls.clear();
+    desk.helpers.clear();
+    retval = readEntries(desk, start, size, start > 0);
     const messages = retval.entries.filter((entry) => entry.kind !== 'tool').length;
     if (start === 0 || messages >= ENOUGH_MESSAGES || window >= MAX_WINDOW) break;
     window *= 2;
@@ -220,12 +305,18 @@ function readTail(file, size) {
 
 // --- Desks ---
 
+function newDesk(session, file) {
+  const retval = { session, file, offset: 0, entries: [], calls: new Map(), helpers: new Map() };
+  return retval;
+}
+
 function updateDesk(session) {
   let desk = desks.get(session.pid);
   // /clear gives a running process a new session id, and with it a new transcript.
   if (desk?.session.sessionId !== session.sessionId) {
-    desk = { file: undefined, offset: 0, entries: [] };
+    desk = newDesk(session);
     desks.set(session.pid, desk);
+    closed.delete(session.pid);
   }
   desk.session = session;
   desk.file ??= findTranscript(session.sessionId);
@@ -233,13 +324,33 @@ function updateDesk(session) {
   let fresh = [];
   if (size > desk.offset) {
     const isFar = desk.offset === 0 || size - desk.offset > MAX_WINDOW;
-    const read = isFar ? readTail(desk.file, size) : readEntries(desk.file, desk.offset, size);
+    const read = isFar ? readTail(desk, size) : readEntries(desk, desk.offset, size);
     desk.offset = read.offset;
-    fresh = read.entries.slice(-MAX_ENTRIES);
-    desk.entries = desk.entries.concat(fresh).slice(-MAX_ENTRIES);
+    fresh = keepRecent(read.entries);
+    desk.entries = keepRecent([...desk.entries, ...fresh]);
   }
   const retval = fresh.map((entry) => ({ pid: session.pid, ...entry }));
   return retval;
+}
+
+// Half of a chain is often in a session that has closed since, and closing removes it from the registry.
+// Its transcript is then the one that holds the id of a message that a live session got from it.
+function recallClosed() {
+  const senders = new Map([...desks.values()]
+    .flatMap(({ entries }) => entries)
+    .filter(({ msgId, from, at }) => msgId && from?.pid && Date.now() - at < DAY_MS)
+    .filter(({ from }) => !desks.has(from.pid) && !closed.has(from.pid))
+    .map((entry) => [entry.from.pid, entry]));
+  if (senders.size === 0) return;
+  const live = new Set([...desks.values()].map(({ file }) => file));
+  const files = listTranscripts().filter((file) => !live.has(file));
+  for (const [pid, { from, msgId, at }] of senders) {
+    // The reader can be late, so the sender may have closed a while before the message was read.
+    const file = files.find((item) => fs.statSync(item).mtimeMs > at - HOUR_MS && fs.readFileSync(item).includes(msgId));
+    const desk = newDesk({ pid, name: from.name }, file);
+    if (file) desk.entries = keepRecent(readTail(desk, fs.statSync(file).size).entries);
+    closed.set(pid, desk);
+  }
 }
 
 function publicDesk({ session }) {
@@ -263,8 +374,11 @@ function send(client, event, data) {
 function poll() {
   const sessions = readRegistry();
   const live = new Set(sessions.map((session) => session.pid));
-  for (const pid of desks.keys()) {
-    if (!live.has(pid)) desks.delete(pid);
+  for (const [pid, desk] of desks) {
+    if (!live.has(pid)) {
+      desks.delete(pid);
+      closed.set(pid, desk);
+    }
   }
   const entries = sessions.flatMap(updateDesk);
   const state = [...desks.values()].map(publicDesk);
@@ -279,9 +393,11 @@ function poll() {
 
 function openStream(response) {
   poll();
+  recallClosed();
   response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-  const snapshot = [...desks.values()].map((desk) => ({ ...publicDesk(desk), entries: desk.entries }));
-  send(response, 'snapshot', { desks: snapshot });
+  const snapshotOf = (items) => items.map((desk) => ({ ...publicDesk(desk), entries: desk.entries }));
+  const recent = [...closed.values()].filter(({ entries }) => Date.now() - entries.at(-1)?.at < DAY_MS);
+  send(response, 'snapshot', { desks: snapshotOf([...desks.values()]), closed: snapshotOf(recent) });
   clients.add(response);
   response.on('close', () => clients.delete(response));
 }
@@ -294,13 +410,12 @@ function handle(request, response) {
   } else if (request.url === '/events') {
     openStream(response);
   } else if (asset) {
-    const [file, type] = asset;
     response.writeHead(200, {
-      'Content-Type': type,
+      'Content-Type': `${TYPES[path.extname(asset)]}; charset=utf-8`,
       'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'",
     });
-    response.end(fs.readFileSync(path.join(PUBLIC_DIR, file)));
+    response.end(fs.readFileSync(asset));
   } else {
     response.writeHead(404).end();
   }

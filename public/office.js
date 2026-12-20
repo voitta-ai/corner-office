@@ -1,36 +1,45 @@
-import { BOSS, SCALE, SPRITE, doorPoint, drawDesk, drawEnvelope, drawRoom, lookOf } from './art.js';
+// The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
+import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
+import { openScene, seatDesks } from './scene.js';
+import { closeChain, focusOn, kindOf, openChain, perform, play, stopReplay, syncRobots } from './stage.js';
 
-const FRAME_MS = 400;
 const REFRESH_MS = 15000;
-const FLIGHT_MS = 1600;
 const FRESH_MS = 10000;
 const BUBBLE_MS = 5 * 60000;
 const NAP_MS = 30 * 60000;
-const MAX_ENTRIES = 400;
+const HOUR_MS = 60 * 60000;
 const MAX_MAIL = 100;
 const STATUS_TEXT = { busy: 'working', waiting: 'needs you', idle: 'idle' };
-const SEALS = { prompt: '#d9a441', reply: '#2f8f5b', peer: '#3f6fc4' };
+const STOPPED = 'Stopped by you';
 
 const floor = document.getElementById('floor');
-const room = document.getElementById('room');
 const seats = document.getElementById('desks');
+const tabs = document.getElementById('tabs');
 const back = document.getElementById('back');
 const title = document.getElementById('title');
 const subtitle = document.getElementById('subtitle');
+const playButton = document.getElementById('play');
 const list = document.getElementById('list');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const desks = new Map();
-let mail = [];
-let openPid = null;
-let frame = 1;
+const closed = new Map();
+let talk = { steps: [], chains: [], names: new Map() };
+// What the panel shows: { name: 'mail' }, { name: 'chains' }, { name: 'desk', pid } or { name: 'chain', id }.
+let view = { name: 'mail' };
+let tab = 'mail';
+let playing = null;
 let isOnline = false;
+let isFlat = false;
 
-function element(tag, className, text) {
+function element(tag, className, ...children) {
   const retval = document.createElement(tag);
   if (className) retval.className = className;
-  if (text !== undefined) retval.textContent = text;
+  retval.append(...children);
   return retval;
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
 }
 
 function ago(since) {
@@ -50,8 +59,8 @@ function clock(at) {
   return retval;
 }
 
-function statusText(desk) {
-  const retval = `${STATUS_TEXT[desk.status] ?? desk.status ?? 'starting'}, ${ago(desk.since ?? desk.startedAt)}`;
+function count(number, noun) {
+  const retval = `${number} ${noun}${number === 1 ? '' : 's'}`;
   return retval;
 }
 
@@ -60,15 +69,15 @@ function toolName(tool) {
   return retval;
 }
 
-function peerName({ pid, name }) {
-  const retval = name ?? desks.get(pid)?.name ?? 'a closed session';
+// --- Desks ---
+
+function statusText(desk) {
+  const retval = `${STATUS_TEXT[desk.status] ?? desk.status ?? 'starting'}, ${ago(desk.since ?? desk.startedAt)}`;
   return retval;
 }
 
-// --- Desks ---
-
 function poseOf(desk) {
-  let retval = 'resting';
+  let retval = 'coffee';
   if (desk.status === 'busy') retval = 'typing';
   else if (desk.status === 'waiting') retval = 'waving';
   else if (Date.now() - (desk.since ?? desk.startedAt) > NAP_MS) retval = 'asleep';
@@ -76,237 +85,335 @@ function poseOf(desk) {
 }
 
 function bubbleText(desk) {
-  const last = desk.entries.at(-1);
+  const last = desk.entries.findLast(({ kind }) => kind !== 'done');
   let retval = '';
   if (last && (desk.status !== 'idle' || Date.now() - last.at < BUBBLE_MS)) {
-    retval = last.kind === 'tool' ? `${toolName(last.tool)}: ${last.text}` : last.text.slice(0, 160);
+    if (last.kind === 'stop') retval = STOPPED;
+    else if (last.kind === 'tool') retval = `${toolName(last.tool)}: ${last.text}`;
+    else retval = last.text.slice(0, 160);
   }
   return retval;
 }
 
-function paintDesk(desk) {
-  drawDesk(desk.canvas.getContext('2d'), desk.look, poseOf(desk), frame);
-}
-
-function renderDesk(desk) {
-  desk.button.dataset.status = desk.status;
-  desk.button.setAttribute('aria-pressed', String(desk.pid === openPid));
-  desk.button.title = `${desk.name}\n${desk.cwd}`;
-  desk.nameLabel.textContent = desk.name;
-  desk.statusLabel.textContent = statusText(desk);
-  desk.bubble.textContent = bubbleText(desk);
-  paintDesk(desk);
-}
-
-function seatDesk(pid) {
+function newDesk(pid) {
   const button = element('button', 'desk');
   button.type = 'button';
-  const bubble = element('span', 'bubble');
-  const canvas = element('canvas');
-  canvas.width = SPRITE.width;
-  canvas.height = SPRITE.height;
-  const plate = element('span', 'plate');
-  const nameLabel = element('strong');
-  const statusLabel = element('span', 'status');
-  plate.append(nameLabel, statusLabel);
-  button.append(bubble, canvas, plate);
-  button.addEventListener('click', () => openConversation(pid));
-  // Reuse a seat someone left, so that nobody else has to move.
-  const seat = [...seats.children].find((item) => !item.firstChild) ?? seats.appendChild(element('li'));
-  seat.append(button);
-  const retval = { pid, entries: [], button, bubble, canvas, nameLabel, statusLabel };
+  const [bubble, nameLabel, statusLabel] = [element('span', 'bubble'), element('strong'), element('span', 'status')];
+  button.append(bubble, element('span', 'plate', nameLabel, statusLabel));
+  button.addEventListener('click', () => show({ name: 'desk', pid }));
+  seats.append(element('li', '', button));
+  const retval = { pid, entries: [], button, bubble, nameLabel, statusLabel };
   return retval;
 }
 
 function syncDesks(state) {
-  const live = new Set(state.map((desk) => desk.pid));
+  const live = new Set(state.map(({ pid }) => pid));
   for (const [pid, desk] of desks) {
-    if (!live.has(pid)) {
-      desk.button.remove();
-      desks.delete(pid);
-    }
+    if (live.has(pid)) continue;
+    desk.button.parentElement.remove();
+    desks.delete(pid);
+    closed.set(pid, { ...desk, status: 'closed', since: Date.now() });
   }
-  while (seats.lastElementChild && !seats.lastElementChild.firstChild) seats.lastElementChild.remove();
-  // Latest activity first when the page opens; after that everyone keeps their seat.
-  const activity = (desk) => desk.since ?? desk.startedAt;
-  for (const data of [...state].sort((a, b) => activity(b) - activity(a))) {
-    const desk = desks.get(data.pid) ?? seatDesk(data.pid);
+  for (const { entries, ...fields } of state) {
+    const desk = desks.get(fields.pid) ?? newDesk(fields.pid);
     // /clear starts a new session in the same process: same desk, new person, empty conversation.
-    if (desk.sessionId !== data.sessionId) {
-      desk.entries = [];
-      desk.look = lookOf(data.sessionId);
-      if (desk.pid === openPid) list.replaceChildren();
-    }
-    const { entries, ...fields } = data;
+    if (desk.sessionId !== fields.sessionId) desk.entries = [];
     Object.assign(desk, fields);
     desks.set(desk.pid, desk);
+    closed.delete(desk.pid);
   }
 }
 
-// --- Envelopes ---
+// --- What was said ---
 
-function deskPoint(desk) {
-  const retval = {
-    x: desk.button.offsetLeft + desk.button.offsetWidth / 2,
-    y: desk.button.offsetTop + desk.button.offsetHeight / 3,
-  };
+// A message is known by its id, because it gets here twice: when it is sent, and when it is read.
+function keyOf(step) {
+  const retval = step.msgId ?? step.entry;
   return retval;
 }
 
-function scaled({ x, y }) {
-  const retval = { x: x * SCALE, y: y * SCALE };
+// Gives back the steps that have just been made.
+function relink() {
+  const known = new Set(talk.steps.map(keyOf));
+  talk = linkChains([...desks.values(), ...closed.values()]);
+  const retval = talk.steps.filter((step) => !known.has(keyOf(step)) && Date.now() - step.at < FRESH_MS);
   return retval;
 }
 
-function fly(from, to, kind) {
-  if (reducedMotion.matches || document.hidden) return;
-  const envelope = element('canvas', 'envelope');
-  envelope.width = 16;
-  envelope.height = 11;
-  drawEnvelope(envelope.getContext('2d'), SEALS[kind]);
-  floor.append(envelope);
-  const at = (point, scale) => `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) scale(${scale})`;
-  const peak = { x: (from.x + to.x) / 2, y: Math.max(20, Math.min(from.y, to.y) - 50) };
-  const flight = envelope.animate([
-    { transform: at(from, 0.4), opacity: 0 },
-    { transform: at(from, 1), opacity: 1, offset: 0.15 },
-    { transform: at(peak, 1.5), opacity: 1, offset: 0.55 },
-    { transform: at(to, 1), opacity: 1, offset: 0.92 },
-    { transform: at(to, 0.4), opacity: 0 },
-  ], { duration: FLIGHT_MS, easing: 'ease-in-out' });
-  flight.onfinish = () => envelope.remove();
+// shortcut: some helpers leave no record of their end, so after an hour a robot goes home anyway. If helpers that run
+// longer become common, look at when their own transcripts last grew.
+function openHelpers() {
+  const retval = [...desks.values()].flatMap(({ pid, entries }) => {
+    const open = new Map();
+    for (const { kind, id, at, helper } of entries) {
+      if (kind === 'task' && Date.now() - at < HOUR_MS) open.set(id, { id: helperId(id), parent: deskId(pid), name: helper });
+      else if (kind === 'done') open.delete(id);
+    }
+    return [...open.values()];
+  });
+  return retval;
 }
 
-function deliver(desk, entry) {
-  if (Date.now() - entry.at > FRESH_MS) return;
-  const here = deskPoint(desk);
-  const boss = scaled(BOSS);
-  if (entry.kind === 'prompt') {
-    fly(boss, here, 'prompt');
-  } else if (entry.kind === 'reply' && entry.final) {
-    fly(here, boss, 'reply');
-  } else if (entry.kind === 'peer' && entry.from.pid !== desk.pid) {
-    const sender = desks.get(entry.from.pid);
-    fly(sender ? deskPoint(sender) : scaled(doorPoint(room.width)), here, 'peer');
+// --- The floor ---
+
+function renderFloor() {
+  const unread = new Set(talk.steps
+    .filter(({ msgId, readAt, at }) => msgId && !readAt && Date.now() - at < HOUR_MS)
+    .map(({ to }) => to));
+  // Latest activity first when the page opens. After that everyone keeps their seat.
+  const activity = (desk) => desk.since ?? desk.startedAt;
+  const sorted = [...desks.values()].sort((a, b) => activity(b) - activity(a));
+  seatDesks(sorted.map((desk) => {
+    const id = deskId(desk.pid);
+    const retval = { id, seed: desk.sessionId, pose: poseOf(desk), hasMail: unread.has(id), button: desk.button };
+    return retval;
+  }));
+  for (const desk of sorted) {
+    desk.button.dataset.status = desk.status;
+    desk.button.setAttribute('aria-pressed', String(view.pid === desk.pid));
+    desk.button.title = `${desk.name}\n${desk.cwd}`;
+    setText(desk.nameLabel, desk.name);
+    setText(desk.statusLabel, statusText(desk));
+    setText(desk.bubble, bubbleText(desk));
   }
+  syncRobots(openHelpers());
 }
 
-// --- Panel: all mail, or one conversation ---
+// --- The panel ---
 
-function isMail(entry) {
-  const retval = entry.kind === 'prompt' || entry.kind === 'peer' || (entry.kind === 'reply' && entry.final);
-  return retval;
+// Fills a list with one element for each item. Elements that are there already stay, and with them the focus and
+// the place that you have scrolled to.
+function fill(parent, items, { key, build, update }) {
+  const old = new Map([...parent.children].map((node) => [node.key, node]));
+  items.forEach((item, i) => {
+    const node = old.get(key(item)) ?? build(item);
+    node.key = key(item);
+    update?.(node, item, i);
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null);
+  });
+  while (parent.children.length > items.length) parent.lastElementChild.remove();
 }
 
-function mailRow({ pid, name, entry }) {
-  const route = { prompt: `You to ${name}`, reply: `${name} to you`, peer: entry.from && `${peerName(entry.from)} to ${name}` }[entry.kind];
-  const retval = element('button', `mail ${entry.kind}`);
+function newRow(onClick) {
+  const retval = element('button', '', element('span', 'route', element('strong'), element('time')), element('span', 'excerpt'));
   retval.type = 'button';
-  const top = element('span', 'route');
-  top.append(element('strong', '', route), element('time', '', clock(entry.at)));
-  retval.append(top, element('span', 'excerpt', entry.text.slice(0, 300)));
-  retval.addEventListener('click', () => openConversation(pid));
+  retval.addEventListener('click', () => onClick(retval));
   return retval;
 }
 
-function addMail(desk, entry) {
-  const item = { pid: desk.pid, name: desk.name, entry };
-  mail = [item, ...mail].slice(0, MAX_MAIL);
-  if (openPid === null) {
-    list.prepend(mailRow(item));
-    if (list.children.length > MAX_MAIL) list.lastElementChild.remove();
-  }
+function updateRow(node, kind, who, when, text) {
+  node.className = `row ${kind}`;
+  setText(node.querySelector('strong'), who);
+  setText(node.querySelector('time'), when);
+  setText(node.querySelector('.excerpt'), text.slice(0, 2000));
 }
 
-function addStep(entry) {
-  let group = list.lastElementChild;
-  if (!group?.matches('details')) {
-    group = element('details', 'steps');
-    group.append(element('summary'), element('ol'));
-    list.append(group);
-  }
-  const step = element('li', '', entry.text);
-  step.prepend(element('b', '', toolName(entry.tool)), ' ');
-  group.lastElementChild.append(step);
-  const count = group.lastElementChild.children.length;
-  group.firstElementChild.textContent = `${count} ${count === 1 ? 'step' : 'steps'}, last: ${toolName(entry.tool)}`;
+function whoToWhom({ from, to }) {
+  const retval = `${talk.names.get(from)} to ${to === YOU ? 'you' : talk.names.get(to)}`;
+  return retval;
 }
 
-function addEntry(entry) {
-  if (entry.kind === 'tool') {
-    addStep(entry);
-    return;
-  }
-  const who = { prompt: 'You', reply: 'Claude', peer: entry.from && `From ${peerName(entry.from)}`, sent: entry.to && `To ${peerName(entry.to)}` }[entry.kind];
-  const item = element('article', `message ${entry.kind}`);
-  const top = element('span', 'route');
-  top.append(element('strong', '', who), element('time', '', clock(entry.at)));
-  item.append(top, element('p', '', entry.text));
-  list.append(item);
+function renderMail() {
+  const isMail = ({ from, to }) => {
+    const retval = !from.startsWith('helper:') && !to.startsWith('helper:');
+    return retval;
+  };
+  fill(list, talk.steps.filter(isMail).slice(-MAX_MAIL).reverse(), {
+    key: keyOf,
+    build: () => newRow(({ pid }) => show({ name: 'desk', pid })),
+    update: (node, step) => {
+      node.pid = [step.to, step.from].map((id) => Number(id.split(':')[1])).find((pid) => desks.has(pid) || closed.has(pid));
+      updateRow(node, kindOf(step), whoToWhom(step), clock(step.at), step.text);
+    },
+  });
 }
 
-function renderHeader() {
-  const desk = desks.get(openPid);
-  const count = (status) => [...desks.values()].filter((item) => item.status === status).length;
-  back.hidden = !desk;
-  title.textContent = desk ? desk.name : 'Mail';
-  if (!isOnline) subtitle.textContent = 'The office server is not answering. Retrying.';
-  else if (desk) subtitle.textContent = `${statusText(desk)} in ${desk.cwd}`;
-  else subtitle.textContent = `${desks.size} sessions: ${count('waiting')} waiting for you, ${count('busy')} working`;
+function peopleIn({ steps }) {
+  const people = [...new Set(steps.flatMap(({ from, to }) => [from, to]))].map((id) => talk.names.get(id));
+  const retval = people.length > 5 ? `${people.slice(0, 4).join(', ')} and ${people.length - 4} more` : people.join(', ');
+  return retval;
+}
+
+function renderChains() {
+  fill(list, talk.chains, {
+    key: ({ id }) => id,
+    build: ({ id }) => newRow(() => show({ name: 'chain', id })),
+    update: (node, chain) => {
+      const when = `${count(chain.steps.length, 'step')}, ${clock(chain.steps.at(-1).at)}`;
+      updateRow(node, 'chain', peopleIn(chain), when, chain.steps[0].text);
+    },
+  });
+}
+
+function playSteps(first, last) {
+  play(first, last, (index) => {
+    playing = index;
+    renderPanel();
+    list.children[index]?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function renderSteps({ steps }) {
+  fill(list, steps, {
+    key: keyOf,
+    build: () => {
+      const retval = newRow(({ index }) => playSteps(index, index));
+      retval.prepend(element('span', 'number'));
+      return retval;
+    },
+    update: (node, step, index) => {
+      node.index = index;
+      updateRow(node, `step ${kindOf(step)}`, whoToWhom(step), clock(step.at), step.text);
+      setText(node.querySelector('.number'), String(index + 1));
+      if (index === playing) node.setAttribute('aria-current', 'step');
+      else node.removeAttribute('aria-current');
+    },
+  });
+}
+
+function speakerOf({ kind, from, to, helper, failed }) {
+  const nameOf = ({ pid, name }) => {
+    const retval = talk.names.get(deskId(pid)) ?? name ?? 'a closed session';
+    return retval;
+  };
+  let retval = 'You';
+  if (kind === 'reply') retval = 'Claude';
+  else if (kind === 'peer') retval = `From ${nameOf(from)}`;
+  else if (kind === 'sent') retval = `To ${nameOf(to)}${failed ? ', not delivered' : ''}`;
+  else if (kind === 'task') retval = `To helper ${helper}`;
+  else if (kind === 'report') retval = `From helper ${helper}`;
+  return retval;
+}
+
+function newMessage(entry) {
+  const top = element('span', 'route', element('strong', '', speakerOf(entry)), element('time', '', clock(entry.at)));
+  const retval = element('article', `message ${entry.kind}`, top, element('p', '', entry.kind === 'stop' ? STOPPED : entry.text));
+  return retval;
+}
+
+function updateTools(node, tools) {
+  setText(node.firstElementChild, `${count(tools.length, 'step')}, last: ${toolName(tools.at(-1).tool)}`);
+  fill(node.lastElementChild, tools, {
+    key: (entry) => entry,
+    build: ({ tool, text }) => element('li', '', element('b', '', toolName(tool)), ` ${text}`),
+  });
+}
+
+// One element for each message. The tool steps between two messages share one, which you can open.
+function renderConversation({ entries }) {
+  const items = [];
+  for (const entry of entries.filter(({ kind }) => kind !== 'done')) {
+    if (entry.kind !== 'tool') items.push({ entry });
+    else if (items.at(-1)?.tools) items.at(-1).tools.push(entry);
+    else items.push({ entry, tools: [entry] });
+  }
+  fill(list, items, {
+    key: ({ entry }) => entry,
+    build: ({ entry, tools }) => {
+      const retval = tools ? element('details', 'tools', element('summary'), element('ol')) : newMessage(entry);
+      return retval;
+    },
+    update: (node, { tools }) => {
+      if (tools) updateTools(node, tools);
+    },
+  });
+}
+
+function summary() {
+  const withStatus = (status) => {
+    const retval = [...desks.values()].filter((desk) => desk.status === status).length;
+    return retval;
+  };
+  const retval = `${count(desks.size, 'session')}: ${withStatus('waiting')} waiting for you, ${withStatus('busy')} working`;
+  return retval;
+}
+
+function renderHeader(desk, chain) {
+  const isDetail = Boolean(desk ?? chain);
+  tabs.hidden = isDetail;
+  back.hidden = !isDetail;
+  title.hidden = !isDetail;
+  playButton.hidden = !chain || isFlat;
+  floor.classList.toggle('staged', Boolean(chain));
+  for (const button of tabs.children) button.setAttribute('aria-pressed', String(button.dataset.view === view.name));
+  setText(back, `Back to ${tab}`);
+  setText(title, desk?.name ?? (chain ? peopleIn(chain) : ''));
+  setText(playButton, playing === null ? 'Play this chain' : 'Stop');
+  let text = summary();
+  if (!isOnline) text = 'The office server is not answering. Retrying.';
+  else if (desk) text = `${statusText(desk)}${desk.cwd ? ` in ${desk.cwd}` : ''}`;
+  else if (chain) text = `${count(chain.steps.length, 'step')}, ${clock(chain.steps[0].at)} to ${clock(chain.steps.at(-1).at)}`;
+  setText(subtitle, text);
 }
 
 function renderPanel() {
-  const desk = desks.get(openPid);
-  list.replaceChildren();
-  if (desk) {
-    desk.entries.forEach(addEntry);
-    list.scrollTop = list.scrollHeight;
-  } else {
-    openPid = null;
-    list.append(...mail.map(mailRow));
-    list.scrollTop = 0;
+  const desk = view.name === 'desk' ? desks.get(view.pid) ?? closed.get(view.pid) : undefined;
+  const chain = view.name === 'chain' ? talk.chains.find(({ id }) => id === view.id) : undefined;
+  if (!desk && !chain && view.name !== tab) {
+    // What was open is gone: its first messages are no longer among the recent ones.
+    show({ name: tab });
+    return;
   }
-  renderOffice();
+  renderHeader(desk, chain);
+  if (desk) renderConversation(desk);
+  else if (chain) renderSteps(chain);
+  else if (view.name === 'chains') renderChains();
+  else renderMail();
+  if (chain) openChain(chain);
 }
 
-function openConversation(pid) {
-  openPid = pid;
+function show(next) {
+  const hadFocus = list.contains(document.activeElement) || back === document.activeElement;
+  if (next.name === 'mail' || next.name === 'chains') tab = next.name;
+  view = next;
+  playing = null;
+  closeChain();
+  list.replaceChildren();
   renderPanel();
-}
-
-function renderOffice() {
-  desks.forEach(renderDesk);
-  renderHeader();
+  list.scrollTop = view.name === 'desk' ? list.scrollHeight : 0;
+  for (const { pid, button } of desks.values()) button.setAttribute('aria-pressed', String(view.pid === pid));
+  if (hadFocus) (back.hidden ? list : back).focus();
+  focusOn(desks.has(view.pid) ? [deskId(view.pid)] : []);
 }
 
 // --- Server events ---
 
-function applySnapshot({ desks: state }) {
+function render() {
+  const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  renderFloor();
+  renderPanel();
+  if (view.name === 'desk' && isAtEnd) list.scrollTop = list.scrollHeight;
+}
+
+function applySnapshot({ desks: state, closed: gone }) {
   isOnline = true;
-  desks.clear();
-  seats.replaceChildren();
   syncDesks(state);
   for (const { pid, entries } of state) desks.get(pid).entries = entries;
-  mail = state
-    .flatMap(({ pid, name, entries }) => entries.filter(isMail).map((entry) => ({ pid, name, entry })))
-    .sort((a, b) => b.entry.at - a.entry.at)
-    .slice(0, MAX_MAIL);
-  renderPanel();
+  closed.clear();
+  for (const desk of gone) closed.set(desk.pid, { ...desk, status: 'closed', since: desk.entries.at(-1).at });
+  relink();
+  list.replaceChildren();
+  render();
 }
 
 function applyUpdate({ desks: state, entries }) {
-  const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
   syncDesks(state);
   for (const { pid, ...entry } of entries) {
     const desk = desks.get(pid);
-    desk.entries = [...desk.entries, entry].slice(-MAX_ENTRIES);
-    if (isMail(entry)) addMail(desk, entry);
-    if (pid === openPid) addEntry(entry);
-    deliver(desk, entry);
+    desk.entries = keepRecent([...desk.entries, entry]);
   }
-  if (openPid !== null && !desks.has(openPid)) renderPanel();
-  else renderOffice();
-  if (openPid !== null && isAtEnd) list.scrollTop = list.scrollHeight;
+  const fresh = relink();
+  // Before the floor is brought up to date: a robot that still has something to report must not leave.
+  if (!isFlat) perform(fresh, talk.names);
+  render();
+}
+
+try {
+  openScene(document.getElementById('room'), floor);
+} catch {
+  // No WebGL: the desks become a plain list, and nothing is acted out.
+  isFlat = true;
+  floor.classList.add('flat');
 }
 
 const source = new EventSource('/events');
@@ -314,24 +421,24 @@ source.addEventListener('snapshot', (event) => applySnapshot(JSON.parse(event.da
 source.addEventListener('update', (event) => applyUpdate(JSON.parse(event.data)));
 source.addEventListener('error', () => {
   isOnline = false;
-  renderHeader();
+  renderPanel();
 });
 
-back.addEventListener('click', () => openConversation(null));
+tabs.addEventListener('click', ({ target }) => {
+  if (target.dataset.view) show({ name: target.dataset.view });
+});
+back.addEventListener('click', () => show({ name: tab }));
+playButton.addEventListener('click', () => {
+  if (playing === null) {
+    playSteps(0, list.children.length - 1);
+  } else {
+    stopReplay();
+    playing = null;
+    renderPanel();
+  }
+});
 addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && openPid !== null) openConversation(null);
+  if (event.key === 'Escape' && view.name !== tab) show({ name: tab });
 });
 
-const you = document.getElementById('you');
-you.style.left = `${BOSS.x * SCALE}px`;
-you.style.top = `${(BOSS.y + 18) * SCALE}px`;
-new ResizeObserver(() => {
-  drawRoom(room, Math.ceil(floor.offsetWidth / SCALE), Math.ceil(floor.offsetHeight / SCALE));
-}).observe(floor);
-
-setInterval(() => {
-  if (reducedMotion.matches) return;
-  frame += 1;
-  desks.forEach(paintDesk);
-}, FRAME_MS);
-setInterval(renderOffice, REFRESH_MS);
+setInterval(render, REFRESH_MS);

@@ -6,7 +6,17 @@
   "repository": "github:voitta-ai/corner-office",
   "type": "module",
   "bin": "server.mjs",
-  "files": ["server.mjs", "public"],
-  "engines": { "node": ">=20.11" },
-  "scripts": { "start": "node server.mjs" }
+  "files": [
+    "server.mjs",
+    "public"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
 }
