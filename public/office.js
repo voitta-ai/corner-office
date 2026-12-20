@@ -422,12 +422,12 @@ function onSend(form, command, done) {
   const [field, button] = form.elements;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const [asked, desk] = [view, desks.get(view.pid)];
+    const [asked, desk, text] = [view, desks.get(view.pid), field.value];
     button.disabled = true;
-    asked.problem = await post(command, desk.pid, field.value);
+    asked.problem = await post(command, desk.pid, text);
     button.disabled = false;
     form.append(problem);
-    if (!asked.problem) done(desk, asked);
+    if (!asked.problem) done({ asked, desk, text });
     renderPanel();
   });
 }
@@ -438,9 +438,10 @@ function endRename() {
   renameButton.focus();
 }
 
-onSend(nameForm, '/rename', (desk, asked) => { if (view === asked) endRename(); });
-onSend(sayForm, '/say', (desk, asked) => {
-  desk.draft = '';
+onSend(nameForm, '/rename', ({ asked }) => { if (view === asked) endRename(); });
+onSend(sayForm, '/say', ({ asked, desk, text }) => {
+  // What you have typed since then stays.
+  desk.draft = desk.draft.replace(text, '');
   if (view !== asked) return;
   sayField.focus();
   list.scrollTop = list.scrollHeight;
