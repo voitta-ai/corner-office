@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Corner Office: streams the live Claude Code sessions on this machine, and their conversations, to one local page.
 // It also reads a day gone by, for the page to play back. What you write on the page goes to the sessions.
-// Once you have signed in, it can also go to a session as you, and you can answer what a session asks you to allow.
+// Once you have signed in, it can also go to a session as you, and you can answer what a session asks you.
 // Nothing here writes under the Claude config directory. What the office keeps is in ~/.corner-office.
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -70,8 +70,9 @@ const desks = new Map();
 const closed = new Map();
 const clients = new Set();
 let lastState = '';
-// By pid, as each session's bridge says: the bridge, { kind, seenAt }, what waits for it to take, { texts, verdicts },
-// and what the session asks you to allow, [{ requestId, tool, description, preview, at }].
+// By pid, as each session's bridge says: the bridge, { kind, seenAt }, what waits for it to take,
+// { texts, verdicts, answers }, and what the session asks you: to allow a tool, { requestId, tool, description, preview,
+// at }, or what Claude asks, { requestId, questions, at }.
 const bridges = new Map();
 const outbox = new Map();
 const asks = new Map();
@@ -634,7 +635,7 @@ function bridgeOf(pid) {
 }
 
 function outboxOf(pid) {
-  if (!outbox.has(pid)) outbox.set(pid, { texts: [], verdicts: [] });
+  if (!outbox.has(pid)) outbox.set(pid, { texts: [], verdicts: [], answers: [] });
   const retval = outbox.get(pid);
   return retval;
 }
@@ -669,16 +670,33 @@ async function asYou(desk, input) {
   publish([{ pid, ...entry }]);
 }
 
-// Your answer to what a session asks you to allow, for its channel to give. Its terminal asks too, and the first answer
-// counts.
-async function answer(desk, { requestId, behavior }) {
+// Your picks, a list of labels for each question, as Claude Code gives them: one label, or several joined by commas.
+function answersOf(questions, picks) {
+  const isPicked = Array.isArray(picks) && picks.length === questions.length && questions.every(({ multiSelect, options }, i) =>
+    Array.isArray(picks[i]) && picks[i].length > 0 && (multiSelect || picks[i].length === 1)
+    && picks[i].every((label) => options.some((option) => option.label === label)));
+  if (!isPicked) throw new Error('Pick an answer to each question.');
+  const retval = picks.map((labels) => labels.join(', '));
+  return retval;
+}
+
+// Your answer to what a session asks: to allow a tool, for its channel to give, or to what Claude asks, for its mod to
+// give. Its terminal asks too, and the first answer counts.
+async function answer(desk, { requestId, behavior, answers }) {
   const { pid } = desk.session;
   const ask = asks.get(pid)?.find((item) => item.requestId === requestId);
   if (!ask) throw new Error('That question is no longer open.');
-  if (behavior !== 'allow' && behavior !== 'deny') throw new Error('Answer allow or deny.');
-  if (bridgeOf(pid)?.kind !== 'channel') throw new Error('The channel of this session is not answering.');
-  await handOver(pid, 'verdicts', { requestId, behavior });
-  asks.set(pid, asks.get(pid).filter((item) => item !== ask));
+  if (ask.questions) {
+    const picked = answersOf(ask.questions, answers);
+    if (bridgeOf(pid)?.kind !== 'mod') throw new Error('The mod of this session is not answering.');
+    await handOver(pid, 'answers', { requestId, answers: picked });
+  } else {
+    if (behavior !== 'allow' && behavior !== 'deny') throw new Error('Answer allow or deny.');
+    if (bridgeOf(pid)?.kind !== 'channel') throw new Error('The channel of this session is not answering.');
+    await handOver(pid, 'verdicts', { requestId, behavior });
+  }
+  // The terminal can have taken the answer while the page's was handed over, and then the question is gone.
+  asks.set(pid, (asks.get(pid) ?? []).filter((item) => item !== ask));
   publish([]);
 }
 
@@ -750,10 +768,26 @@ function signIn(query, response) {
 // --- The bridges: the mod and the channel of the office, in the sessions that run them ---
 // Each asks the office every second for what you wrote as you, over the socket. Each says which session it is in.
 
-// The channel tells what its session asks you to allow, with Claude Code's own words for it.
-function noteAsk(pid, { requestId, tool, description, preview }) {
-  if (![requestId, tool, description, preview].every((value) => typeof value === 'string')) throw new Error('An ask has four texts.');
-  const ask = { requestId, tool, description: clip(description, MAX_TEXT), preview: clip(preview, MAX_TEXT), at: Date.now() };
+// As AskUserQuestion takes them: each question with its text and its options, each option with its label.
+function isQuestions(questions) {
+  const retval = Array.isArray(questions) && questions.length > 0 && questions.every((item) => typeof item?.question === 'string'
+    && Array.isArray(item.options) && item.options.length > 0
+    && item.options.every((option) => typeof option?.label === 'string' && ['string', 'undefined'].includes(typeof option.description)));
+  return retval;
+}
+
+// The channel tells what its session asks you to allow, with Claude Code's own words for it. The mod tells what Claude
+// asks you, with the options that it gives. Their labels are kept whole, because an answer has to be one of them.
+function noteAsk(pid, { requestId, tool, description, preview, questions }) {
+  let ask;
+  if (questions === undefined) {
+    if (![requestId, tool, description, preview].every((value) => typeof value === 'string')) throw new Error('An ask has four texts.');
+    ask = { requestId, tool, description: clip(description, MAX_TEXT), preview: clip(preview, MAX_TEXT), at: Date.now() };
+  } else {
+    if (typeof requestId !== 'string' || !isQuestions(questions)) throw new Error('A question has an id, and questions with options.');
+    ask = { requestId, at: Date.now(), questions: questions.map(({ question, multiSelect, options }) => ({ question: clip(question, MAX_TEXT),
+      multiSelect: multiSelect === true, options: options.map(({ label, description: about }) => ({ label, description: clip(about ?? '', MAX_TEXT) })) })) };
+  }
   asks.set(pid, [...(asks.get(pid) ?? []), ask]);
   publish([]);
 }
@@ -779,8 +813,9 @@ async function bridgeRequest(request, response) {
     } else if (pathname === '/next' && (kind === 'mod' || kind === 'channel')) {
       bridges.set(pid, { kind, seenAt: Date.now() });
       const box = outboxOf(pid);
-      // Only a channel can give an answer to a question.
-      [status, body] = [200, JSON.stringify({ texts: box.texts.splice(0), verdicts: kind === 'channel' ? box.verdicts.splice(0) : [] })];
+      // Only a channel can allow a tool, and only the mod can answer what Claude asks.
+      const [verdicts, answers] = [kind === 'channel' ? box.verdicts.splice(0) : [], kind === 'mod' ? box.answers.splice(0) : []];
+      [status, body] = [200, JSON.stringify({ texts: box.texts.splice(0), verdicts, answers })];
     } else if (pathname === '/ask' && request.method === 'POST') {
       noteAsk(pid, await readJson(request));
     } else if (pathname === '/dropped' && request.method === 'POST') {

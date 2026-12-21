@@ -404,13 +404,33 @@ function newAsk(pid, { requestId, tool, description, preview }) {
   return retval;
 }
 
-// What a session asks you to allow. Its terminal asks too, and the first answer counts.
+// What Claude asks you, with the options that it gives, for one question or several. Picking needs no sign-in, sending does.
+function newQuestions(pid, { requestId, questions }) {
+  const form = element('form', '', ...questions.map(({ question, multiSelect, options }, i) => element('fieldset', '',
+    element('legend', '', question), ...options.map(({ label, description }) => {
+      const input = Object.assign(element('input'), { type: multiSelect ? 'checkbox' : 'radio', name: String(i), value: label, required: !multiSelect });
+      const retval = element('label', '', input, element('span', '', label), element('small', '', description));
+      return retval;
+    }))), element('span', 'route', element('button', '', 'Answer')));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const [asked, button, data] = [view, form.querySelector('button'), new FormData(form)];
+    button.disabled = true;
+    asked.problem = await post('/verdict', { pid, requestId, answers: questions.map((_, i) => data.getAll(String(i))) });
+    button.disabled = false;
+    renderPanel();
+  });
+  const retval = element('li', 'ask', form, element('span', 'hint', 'Answer it in its terminal, or sign in to answer it here.'));
+  return retval;
+}
+
+// What a session asks you: to allow a tool, or what Claude asks. Its terminal asks too, and the first answer counts.
 function renderAsks(desk) {
   const open = desk?.asks ?? [];
   asksList.hidden = open.length === 0;
   fill(asksList, open, {
     key: ({ requestId }) => `${desk.pid} ${requestId}`,
-    build: (ask) => newAsk(desk.pid, ask),
+    build: (ask) => (ask.questions ? newQuestions : newAsk)(desk.pid, ask),
     update: (node) => {
       node.querySelector('.route').hidden = !isSignedIn;
       node.querySelector('.hint').hidden = isSignedIn;
