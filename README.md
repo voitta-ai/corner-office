@@ -139,6 +139,10 @@ desk, closed ones too, and acts out what was said at the time it was said. Pick 
 and Show the day. Play it at 1, 5 or 15 minutes a second, or drag the time to any point of the day. Long quiet stretches
 are skipped. Back to live returns to the sessions of now.
 
+A day played back at 5 minutes a second, with two sessions left out (50 seconds, no sound):
+
+https://github.com/user-attachments/assets/779f5ef5-f765-4b84-bc39-a1d5c718bc9a
+
 - Each transcript is one desk. After `/clear` a session goes on in a new transcript, so that day it has two desks.
 - Transcripts do not record status. A desk counts as working from what it hears or does until it answers, or until
   nothing has happened for 30 minutes.
