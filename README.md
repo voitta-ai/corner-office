@@ -139,8 +139,8 @@ A session that you leave out is not drawn at all: not its desk, its bubbles or i
 sent or read. A message between two sessions is in both transcripts, so it goes from the session that stays too.
 
 - A session is all of its desks: those after each `/clear`, and in an agent team, the lead and every teammate. Leaving
-  out one leaves out all. Claude Code before version 2.1.330 does not always record which transcript went on after
-  `/clear`, so leave out each desk of such a session.
+  out one leaves out all. Older versions of Claude Code do not always record which transcript went on after `/clear`.
+  Such a session has a box for each of its desks: tick them all.
 - Once anything is left out, a message is shown only if the office finds both of its ends that day, at desks that stay.
   One sent before midnight, or by a program that keeps no transcript here, goes too.
 - Show the day puts the day and the sessions left out into the address of the page, as ids of transcripts, not as
