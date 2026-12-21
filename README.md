@@ -53,7 +53,8 @@ of desks.
 
 Open a desk, write in the field below its conversation and press Enter. Shift+Enter starts a new line. The session gets
 it in its [inbox](https://code.claude.com/docs/en/cross-session-messaging), where messages from other sessions arrive
-too, and it answers in its own conversation.
+too, and it answers in its own conversation. Once you have signed in, a session that runs the mod or the channel of the
+office gets it as typed by you instead: see below.
 
 - It counts as a message from a teammate, not as typed by you. So it cannot approve a permission prompt or run a slash
   command.
@@ -67,7 +68,7 @@ office, and sign in. With the mod, the page also shows what Claude asks you, and
 shows when the session asks to run a tool, and you can answer.
 
 **Sign in.** When the office starts, it prints a link, and the commands below with the paths filled in. Open the link
-once in your browser. Until you do, the page has no "As you", and no Answer, Allow or Deny.
+once in your browser. Until you do, what you write goes to the inbox, and the page has no Answer, Allow or Deny.
 
 **The mod**, in `mod/`, is a [Claude Code mod](https://code.claude.com/docs/en/plugins/mods/overview). Start a session
 with it:
@@ -85,11 +86,11 @@ claude --mcp-config ~/.corner-office/mcp.json --dangerously-load-development-cha
 
 Claude Code asks you to confirm that the channel is for local development.
 
-Once a session runs one of them, its desk says "with the mod" or "with the channel". Check "As you" beside Send, and
-what you send goes to Claude as yours. A session with the mod shows what Claude asks you on the page, with its options
-and Answer. A session with the channel that asks to run a tool shows what it would run on the page, with Allow and
-Deny. Its terminal asks too, and the first answer counts: a question that the page answers first goes away from the
-terminal. An answer counts for that call only.
+Once a session runs one of them, its desk says "with the mod" or "with the channel", and its field says "Write to ...
+as you": what you send goes to Claude as yours. A session with the mod shows what Claude asks you on the page, with
+its options and Answer. A session with the channel that asks to run a tool shows what it would run on the page, with
+Allow and Deny. Its terminal asks too, and the first answer counts: a question that the page answers first goes away
+from the terminal. An answer counts for that call only.
 
 | | The mod | The channel |
 |---|---|---|
@@ -147,7 +148,7 @@ made under any other host name. It takes messages and names from its own page on
 send any. It writes only to `~/.corner-office`, a folder that only you can open: the key that the sign-in link holds,
 the config of the channel, and the socket of the mod and the channel.
 
-Signing in guards only writing as you and answering permission prompts. Reading the page and writing to a session as a
+Signing in guards only writing as you and answering what a session asks. Reading the page and writing to a session as a
 teammate need no sign-in. So while the office runs, another account on the same machine could do both. And browsers
 send a cookie to every port of a host, so a server of theirs on localhost would get your sign-in if you opened it. Do
 not run the office on a machine that you share.

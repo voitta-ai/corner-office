@@ -244,10 +244,6 @@ textarea { resize: none; field-sizing: content; max-height: 40vh; }
 
 #say { padding: 12px 20px 14px; border-top: 3px double var(--rule); }
 
-#as-you { display: flex; align-items: center; gap: 6px; font: 12px var(--memo); color: var(--muted); }
-
-#as-you input { flex: none; margin: 0; }
-
 /* What a session asks you */
 
 #asks { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; border-top: 3px double var(--rule); }

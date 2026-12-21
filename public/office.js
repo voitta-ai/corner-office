@@ -30,8 +30,6 @@ const nameForm = document.getElementById('name');
 const sayForm = document.getElementById('say');
 const [nameField] = nameForm.elements;
 const [sayField, sendButton] = sayForm.elements;
-const asYouLabel = document.getElementById('as-you');
-const asYouBox = asYouLabel.querySelector('input');
 const asksList = document.getElementById('asks');
 const reviewButton = document.getElementById('to-review');
 const liveButton = document.getElementById('to-live');
@@ -438,20 +436,24 @@ function renderAsks(desk) {
   });
 }
 
+// Once you have signed in, the mod or the channel of the office, if the session runs one, gives Claude what you write as
+// if you had typed it. Without them, it goes to the session's inbox.
+function canBeYou(desk) {
+  const retval = !review && desks.has(desk?.pid) && isSignedIn && Boolean(desk.bridge);
+  return retval;
+}
+
 // Only a session that is still here can be written to, or be renamed. A day gone by is only there to be watched.
 function renderForms(desk) {
   const isLive = !review && desks.has(desk?.pid);
   const isRenaming = isLive && Boolean(view.isRenaming);
-  // The mod or the channel of the office, if the session runs one, gives Claude what you write as if you had typed it.
-  const canBeYou = isLive && isSignedIn && Boolean(desk.bridge);
   renameButton.hidden = !isLive || isRenaming;
   nameForm.hidden = !isRenaming;
   title.hidden ||= isRenaming;
   setText(problem, view.problem ?? '');
   sayForm.hidden = !isLive;
-  asYouLabel.hidden = !canBeYou;
   if (isLive) {
-    sayField.placeholder = `Write to ${desk.name}${canBeYou && asYouBox.checked ? ' as you' : ''}`;
+    sayField.placeholder = `Write to ${desk.name}${canBeYou(desk) ? ' as you' : ''}`;
     if (sayField.value !== desk.draft) sayField.value = desk.draft;
   }
   renderAsks(isLive ? desk : undefined);
@@ -525,7 +527,7 @@ function endRename() {
 }
 
 onSend(nameForm, () => '/rename', ({ asked }) => { if (view === asked) endRename(); });
-onSend(sayForm, () => (asYouBox.checked && !asYouLabel.hidden ? '/as-you' : '/say'), ({ asked, desk, text }) => {
+onSend(sayForm, () => (canBeYou(desks.get(view.pid)) ? '/as-you' : '/say'), ({ asked, desk, text }) => {
   // What you have typed since then stays.
   desk.draft = desk.draft.replace(text, '');
   if (view !== asked) return;
@@ -540,7 +542,6 @@ renameButton.addEventListener('click', () => {
   nameField.select();
 });
 sayField.addEventListener('input', () => { desks.get(view.pid).draft = sayField.value; });
-asYouBox.addEventListener('change', renderPanel);
 sayField.addEventListener('keydown', (event) => {
   // While a word is being composed, as in Japanese, Enter belongs to that.
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
