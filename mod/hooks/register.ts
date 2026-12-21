@@ -7,6 +7,8 @@ const EVERY_MS = 1000;
 const TIMEOUT_MS = 2000;
 // Longer than the office holds a wait for your verdict.
 const WAIT_MS = 30000;
+// The page shows the start of a long text only, and the office takes 200000 characters at most.
+const MAX_FIELD = 20000;
 // What Allow or Deny does not answer: what Claude asks you, which the tool.call hook of the mod takes, and a plan.
 const OWN_DIALOGS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
@@ -112,7 +114,8 @@ export const register: Register = (on) => {
       // Your verdict on the page, or none: no office is running, or the ask is no longer open. The office ends the wait
       // when the terminal has answered, which the engine does not tell this hook.
       const fromPage = (async () => {
-        const body = JSON.stringify({ requestId, tool: e.tool_name, input: e.tool_input });
+        const body = JSON.stringify({ requestId, tool: e.tool_name, input: e.tool_input },
+          (key, value) => (typeof value === 'string' ? value.slice(0, MAX_FIELD) : value));
         const isTold = await $.http.fetch(`http://office/ask?pid=${pid}`, { method: 'POST', body, socketPath, timeoutMs: TIMEOUT_MS })
           .then(({ ok }) => ok, () => false);
         let reply: { behavior?: 'allow' | 'deny'; isOpen?: boolean } = { isOpen: isTold };
