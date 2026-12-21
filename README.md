@@ -121,9 +121,9 @@ If one of these is missing, the page says so, and nothing is typed.
 ## Reviewing a day
 
 Review a day, under the floor, plays back a day from the transcripts. Every session that did something that day has a
-desk, closed ones too, and acts out what was said at the time it was said. Pick the day, play it at 1, 5 or 15 minutes a
-second, or drag the time to any point of the day. Long quiet stretches are skipped. Back to live returns to the sessions
-of now.
+desk, closed ones too, and acts out what was said at the time it was said. Pick the day, tick the sessions to leave out,
+and Show the day. Play it at 1, 5 or 15 minutes a second, or drag the time to any point of the day. Long quiet stretches
+are skipped. Back to live returns to the sessions of now.
 
 - Each transcript is one desk. After `/clear` a session goes on in a new transcript, so that day it has two desks.
 - Transcripts do not record status. A desk counts as working from what it hears or does until it answers, or until
@@ -132,6 +132,22 @@ of now.
 - A day goes from midnight to midnight, local time.
 - The further back the day, the longer it takes to read: every transcript that changed since the day began is read
   from its first line.
+
+### Leaving sessions out
+
+A session that you leave out is not drawn at all: not its desk, its bubbles or its subagents, and no message that it
+sent or read. A message between two sessions is in both transcripts, so it goes from the session that stays too.
+
+- A session is all of its desks: those after each `/clear`, and in an agent team, the lead and every teammate. Leaving
+  out one leaves out all. Claude Code before version 2.1.330 does not always record which transcript went on after
+  `/clear`, so leave out each desk of such a session.
+- Once anything is left out, a message is shown only if the office finds both of its ends that day, at desks that stay.
+  One sent before midnight, or by a program that keeps no transcript here, goes too.
+- Show the day puts the day and the sessions left out into the address of the page, as ids of transcripts, not as
+  names. That address opens the day as it is shown, without the list: choose first, then open it to record the day.
+  Back to live takes them out of the address.
+- This leaves out sessions, not words. A session that stays can still name one that is left out, or say in its own
+  words what that one did.
 
 ## Where the data comes from
 
@@ -145,7 +161,7 @@ the messages that the office puts into an inbox.
 ## Privacy
 
 The page shows live conversations in full, including anything secret that was pasted into them. A review shows the
-conversations of a whole day, those of closed sessions too. The server listens on 127.0.0.1 only, and refuses requests
+conversations of a whole day, those of closed sessions too, but not those of the sessions that you leave out. The server listens on 127.0.0.1 only, and refuses requests
 made under any other host name. It takes messages and names from its own page only, so a website that you visit cannot
 send any. It writes only to `~/.corner-office`, a folder that only you can open: the key that the sign-in link holds,
 the config of the channel, and the socket of the mod and the channel.

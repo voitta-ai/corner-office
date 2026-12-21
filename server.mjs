@@ -36,7 +36,8 @@ const DAY_MS = 24 * HOUR_MS;
 // The day on which the clocks go back has 25 hours.
 const MAX_DAY = DAY_MS + HOUR_MS;
 // Only lines with one of these can hold what a day is made of. The rest, most of a transcript, is not even parsed.
-const DAY_MARKERS = ['"type":"user"', '"type":"assistant"', '"queued_command"', '"type":"custom-title"', '"type":"agent-name"'];
+const DAY_MARKERS = ['"type":"user"', '"type":"assistant"', '"queued_command"', '"type":"custom-title"', '"type":"agent-name"',
+  '"type":"derived-from"'];
 const PEER_PREAMBLE = 'Another Claude session sent a message:';
 // The sender of what you write. The session reads it, and the office has no inbox, so it says where to answer.
 const OFFICE = 'Corner Office (answer in this conversation)';
@@ -468,11 +469,14 @@ function poll() {
 // --- A day gone by ---
 
 // A transcript read from its first line: its records are not in time order, and what a call gives back can be on the
-// other side of midnight from the call. Gives back null when nothing in it happened between from and to.
-async function readDayOf(file, from, to) {
+// other side of midnight from the call. Gives back null when nothing in it happened between from and to. Adds to links
+// what it goes with, whether or not something happened: an empty transcript between two /clear still joins them.
+async function readDayOf(file, from, to, links) {
   const desk = newDesk({}, file);
+  const own = path.basename(file, '.jsonl');
   const entries = [];
   const names = [];
+  const linked = new Set();
   let cwd = '';
   let lastAt = -Infinity;
   for await (const line of readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity })) {
@@ -483,7 +487,13 @@ async function readDayOf(file, from, to) {
         // A name has no time of its own. It holds from the record before it.
         const name = record.customTitle ?? record.agentName;
         if (name && names.at(-1)?.name !== name) names.push({ at: lastAt, name });
+      } else if (record.type === 'derived-from') {
+        // The transcripts that this one went on from, after /clear or a compaction.
+        for (const { id } of record.sessions ?? []) if (typeof id === 'string' && id !== own) linked.add(id);
       } else {
+        // A teammate has the name of its team on its records, and its lead has it in what starting the teammate gave back.
+        const team = record.teamName ?? record.toolUseResult?.team_name;
+        if (typeof team === 'string') linked.add(`team:${team}`);
         cwd ||= record.cwd ?? '';
         lastAt = Date.parse(record.timestamp) || lastAt;
         entries.push(...entriesOf(desk, record).filter(({ at }) => at >= from && at < to));
@@ -493,11 +503,12 @@ async function readDayOf(file, from, to) {
       console.error(`skipped a transcript line (${error.name})`);
     }
   }
+  for (const id of linked) links.push([own, id]);
   let retval = null;
   if (entries.length) {
     const begun = names.filter(({ at }) => at < from).at(-1);
     retval = {
-      sessionId: path.basename(file, '.jsonl'),
+      sessionId: own,
       name: path.basename(cwd),
       cwd: cwd.replace(os.homedir(), '~'),
       startedAt: entries.reduce((first, { at }) => Math.min(first, at), Infinity),
@@ -524,17 +535,39 @@ function joinEnds(desks) {
   }
 }
 
+// After /clear a session goes on in a new transcript, and each teammate of an agent team has a transcript of its own.
+// Each desk gets the ids of all the transcripts that go with it, so that the page can leave them out together.
+function groupDesks(desks, links, transcripts) {
+  const parent = new Map();
+  const rootOf = (id) => {
+    let retval = id;
+    while (parent.has(retval)) retval = parent.get(retval);
+    return retval;
+  };
+  // An id that names no transcript here, such as that of whatever launched a session, would tie unrelated sessions.
+  for (const [own, other] of links.filter(([, id]) => id.startsWith('team:') || transcripts.has(id))) {
+    const [a, b] = [rootOf(own), rootOf(other)];
+    if (a !== b) parent.set(a, b);
+  }
+  const groups = new Map();
+  const ids = new Set([...links.flat(), ...desks.map(({ sessionId }) => sessionId)].filter((id) => transcripts.has(id)));
+  for (const id of [...ids].sort()) groups.set(rootOf(id), [...groups.get(rootOf(id)) ?? [], id]);
+  for (const desk of desks) desk.group = groups.get(rootOf(desk.sessionId));
+}
+
 // Every session that did something in the day, closed ones too: a desk for each transcript, with what it said then.
 // Stops when isGone() says that nobody waits for it any more.
 async function readDay(from, to, isGone) {
+  const transcripts = listTranscripts();
   // A transcript that last changed before the day began has nothing in it.
-  const files = listTranscripts().filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from);
+  const files = transcripts.filter((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs >= from);
   const found = [];
+  const links = [];
   for (const file of files) {
     if (isGone()) break;
     let day = null;
     try {
-      day = await readDayOf(file, from, to);
+      day = await readDayOf(file, from, to, links);
     } catch (error) {
       // One that is removed while it is read is left out, and so is one that cannot be read. The log says so.
       console.error(`skipped a transcript (${error.code ?? error.name})`);
@@ -544,6 +577,7 @@ async function readDay(from, to, isGone) {
   // Numbers that no process has, so that a desk of the past is never taken for a session of now.
   const retval = found.sort((a, b) => a.startedAt - b.startedAt).map((day, i) => ({ pid: -1 - i, ...day }));
   joinEnds(retval);
+  groupDesks(retval, links, new Set(transcripts.map((file) => path.basename(file, '.jsonl'))));
   return retval;
 }
 
@@ -892,9 +926,10 @@ function openStream(request, response) {
 }
 
 function handle(request, response) {
-  const asset = ASSETS.get(request.url);
-  const command = COMMANDS.get(request.url);
   const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+  // By its path: the address of a review says which day to show.
+  const asset = ASSETS.get(pathname);
+  const command = COMMANDS.get(request.url);
   if (!ALLOWED_HOSTS.has(request.headers.host)) {
     // DNS rebinding: a web page that points its own domain at 127.0.0.1 could otherwise read every conversation.
     response.writeHead(403).end();

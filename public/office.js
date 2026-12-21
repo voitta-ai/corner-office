@@ -1,7 +1,7 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
 // Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
-import { deskAt, loadDay, newClock } from './review.js';
+import { deskAt, leaveOut, loadDay, newClock } from './review.js';
 import { openScene, seatDesks } from './scene.js';
 import {
   closeChain, focusOn, gist, kindOf, openChain, perform, plain, play, resetStage, stopReplay, syncRobots,
@@ -40,6 +40,9 @@ const speedField = document.getElementById('speed');
 const timeField = document.getElementById('time');
 const timeLabel = document.getElementById('time-label');
 const dayStatus = document.getElementById('day-status');
+const leaveOutField = document.getElementById('leave-out');
+const leaveOutList = leaveOutField.querySelector('ul');
+const showDayButton = document.getElementById('show-day');
 
 const desks = new Map();
 const closed = new Map();
@@ -54,9 +57,12 @@ let isOnline = false;
 let isSignedIn = false;
 let isFlat = false;
 let source = null;
-// A day gone by that is played back: { date, reading }, then also { day, clock } once it is read. Without one, the office
-// is live.
+// A day gone by that is played back: { date, reading }, then also { whole } once it is read, and { day, clock } once it is
+// shown, without the sessions left out. Without one, the office is live.
 let review = null;
+// The ids of the transcripts of the sessions left out. The address of the page can name them, with the day to show.
+const address = new URLSearchParams(location.search);
+let leftOut = new Set(address.get('leave-out')?.split(',').filter(Boolean));
 
 // The time that the floor is at: now, or a time of the day that is played back.
 function now() {
@@ -637,25 +643,62 @@ function showTime(isJump) {
   render();
 }
 
-async function reviewDay(date) {
+// Hidden is not enough: the names on the boxes would still be in the page.
+function closeChooser() {
+  leaveOutField.hidden = true;
+  leaveOutList.replaceChildren();
+}
+
+// Draws the day, without the sessions left out.
+function showDay(whole) {
+  const day = leaveOut(whole, leftOut);
+  closeChooser();
+  Object.assign(review, { day, clock: newClock(day, showTime) });
+  review.clock.speed = Number(speedField.value);
+  timeField.min = String(day.from);
+  timeField.max = String(day.until);
+  let text = '';
+  if (!whole.desks.length) text = 'No session did anything on that day.';
+  else if (!day.desks.length) text = 'Every session of that day is left out.';
+  setText(dayStatus, text);
+  showTime(true);
+}
+
+// Before a day is drawn: a box to tick for each of its sessions, to leave it out. The transcripts of one session, after
+// /clear or in an agent team, have one box.
+function chooseSessions(whole) {
+  const sessions = Map.groupBy(whole.desks, ({ group }) => group[0]);
+  leaveOutList.replaceChildren(...[...sessions].map(([id, members]) => {
+    const box = element('input');
+    Object.assign(box, { type: 'checkbox', value: id, checked: members[0].group.some((one) => leftOut.has(one)) });
+    const names = new Set(members.flatMap(({ name, names: named }) => (named.length ? named.map((item) => item.name) : [name])));
+    const { cwd, startedAt } = members[0];
+    const where = `${cwd ? ` in ${cwd}` : ''}, from ${clock(startedAt)}${members.length > 1 ? `, ${count(members.length, 'desk')}` : ''}`;
+    const retval = element('li', '', element('label', '', box, ` ${[...names].join(', ')}${where}`));
+    return retval;
+  }));
+  leaveOutField.hidden = false;
+  setText(dayStatus, '');
+}
+
+// isChosen: the address of the page says what to leave out, so the day is drawn at once, without the boxes.
+async function reviewDay(date, isChosen = false) {
   review?.clock?.pause();
   // Days go by fast while you type or hold an arrow key. Only the last one is read to the end.
   review?.reading.abort();
   const asked = { date, reading: new AbortController() };
   review = asked;
   clearDesks();
+  closeChooser();
   setText(dayStatus, `Reading the transcripts of ${date}.`);
   renderPlayer();
   try {
-    const day = await loadDay(date, asked.reading.signal);
+    const whole = await loadDay(date, asked.reading.signal);
     if (review !== asked) return;
-    Object.assign(review, { day, clock: newClock(day, showTime) });
-    review.clock.speed = Number(speedField.value);
+    review.whole = whole;
     isOnline = true;
-    timeField.min = String(day.from);
-    timeField.max = String(day.until);
-    setText(dayStatus, day.desks.length ? '' : 'No session did anything on that day.');
-    showTime(true);
+    if (isChosen || !whole.desks.length) showDay(whole);
+    else chooseSessions(whole);
   } catch (error) {
     if (review === asked) setText(dayStatus, error.message);
   }
@@ -666,16 +709,27 @@ function goLive() {
   review?.reading.abort();
   review = null;
   clearDesks();
+  closeChooser();
+  // So that the page opens live again.
+  history.replaceState(null, '', location.pathname);
   setText(dayStatus, '');
   renderPlayer();
   listen();
 }
 
-reviewButton.addEventListener('click', () => {
-  source.close();
+function startReview(date, isChosen) {
+  source?.close();
   dayField.max = localDate(Date.now());
-  dayField.value = dayField.max;
-  reviewDay(dayField.value);
+  dayField.value = date;
+  reviewDay(date, isChosen);
+}
+
+reviewButton.addEventListener('click', () => startReview(localDate(Date.now())));
+showDayButton.addEventListener('click', () => {
+  leftOut = new Set([...leaveOutList.querySelectorAll(':checked')].map(({ value }) => value));
+  // The address now opens the day as it is shown, without the boxes and the names on them: to record it, for one.
+  history.replaceState(null, '', `?${new URLSearchParams({ day: review.date, 'leave-out': [...leftOut].join(',') })}`);
+  showDay(review.whole);
 });
 liveButton.addEventListener('click', goLive);
 dayField.addEventListener('change', () => {
@@ -705,7 +759,8 @@ try {
   floor.classList.add('flat');
 }
 
-listen();
+if (address.has('day')) startReview(address.get('day'), true);
+else listen();
 
 tabs.addEventListener('click', ({ target }) => {
   if (target.dataset.view) show({ name: target.dataset.view });

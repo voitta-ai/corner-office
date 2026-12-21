@@ -50,6 +50,22 @@ export function deskAt({ entries, names, ...desk }, at, from) {
   return retval;
 }
 
+// The day without the sessions left out, named by the id of any transcript of theirs: without their desks, and without
+// a message from or to them. The end of a message names a desk only when the office found its other end too. A message
+// with an end that it did not find, such as one sent before midnight, may be theirs, so it goes as well.
+export function leaveOut(day, left) {
+  const isLeft = ({ group }) => group.some((id) => left.has(id));
+  let retval = day;
+  if (day.desks.some(isLeft)) {
+    const desks = day.desks.filter((desk) => !isLeft(desk));
+    const shown = new Set(desks.map(({ pid }) => pid));
+    const otherEnd = { sent: 'to', peer: 'from' };
+    const isShown = (entry) => !otherEnd[entry.kind] || shown.has(entry[otherEnd[entry.kind]]?.pid);
+    retval = { ...day, desks: desks.map((desk) => ({ ...desk, entries: desk.entries.filter(isShown) })) };
+  }
+  return retval;
+}
+
 // Keeps the time of a day, and calls onTime(isJump) when it moves: as it plays, or by a jump.
 export function newClock({ from, until, desks }, onTime) {
   const times = desks.flatMap(({ entries }) => entries.map(({ at }) => at)).sort((a, b) => a - b);
