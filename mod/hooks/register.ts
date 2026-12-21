@@ -1,10 +1,20 @@
 // The mod of Corner Office. What you write on the office's page as you reaches Claude as if you had typed it here, and
-// what Claude asks you here, you can answer on the page too.
-// It asks the office for that every second, over the socket in ~/.corner-office, which only you can open.
+// what Claude asks you here, or asks you to allow, you can answer on the page too.
+// It reaches the office over the socket in ~/.corner-office, which only you can open.
 import type { Register } from 'claude-code';
 
 const EVERY_MS = 1000;
 const TIMEOUT_MS = 2000;
+// Longer than the office holds a wait for your verdict.
+const WAIT_MS = 30000;
+// What Allow or Deny does not answer: what Claude asks you, which the tool.call hook of the mod takes, and a plan.
+const OWN_DIALOGS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+// Your verdict, as the engine takes it from a hook. Claude reads why it was denied.
+function decisionOf(behavior: 'allow' | 'deny') {
+  const retval = behavior === 'allow' ? { behavior } : { behavior, message: 'Denied on the Corner Office page.' };
+  return retval;
+}
 
 export const register: Register = (on) => {
   // Where the office is, once the session has started.
@@ -82,6 +92,50 @@ export const register: Register = (on) => {
       }
     } else {
       retval = await asked;
+    }
+    return retval;
+  });
+
+  // Claude Code asks you to allow a tool. Its terminal asks, and so does the page, and the first answer counts. The
+  // page's answer is this hook's decision, and the engine takes the dialog away from the terminal. A hook beneath, such
+  // as one in your settings, can answer first too.
+  let toolAsks = 0;
+  on('classic.PermissionRequest', async ($, e, next) => {
+    // A hook beneath can take minutes, so the page is asked at once.
+    const beneath = next(e);
+    beneath.catch(() => undefined);
+    let retval;
+    if (office && !OWN_DIALOGS.has(e.tool_name)) {
+      const { pid, socketPath } = office;
+      toolAsks += 1;
+      const requestId = `${Date.now()}-${toolAsks}`;
+      // Your verdict on the page, or none: no office is running, or the ask is no longer open. The office ends the wait
+      // when the terminal has answered, which the engine does not tell this hook.
+      const fromPage = (async () => {
+        const body = JSON.stringify({ requestId, tool: e.tool_name, input: e.tool_input });
+        const isTold = await $.http.fetch(`http://office/ask?pid=${pid}`, { method: 'POST', body, socketPath, timeoutMs: TIMEOUT_MS })
+          .then(({ ok }) => ok, () => false);
+        let reply: { behavior?: 'allow' | 'deny'; isOpen?: boolean } = { isOpen: isTold };
+        while (reply.isOpen && !reply.behavior) {
+          reply = await $.http.fetch(`http://office/wait?pid=${pid}&requestId=${requestId}`, { socketPath, timeoutMs: WAIT_MS })
+            .then(({ ok, text }) => (ok ? JSON.parse(text) : {}))
+            .catch(() => ({}));
+        }
+        const verdict = reply.behavior;
+        return verdict;
+      })();
+      const first = await Promise.race([beneath.then((result) => ({ result })), fromPage.then((behavior) => ({ behavior }))]);
+      if ('behavior' in first) {
+        retval = first.behavior ? { decision: decisionOf(first.behavior) } : await beneath;
+      } else if (first.result?.decision) {
+        retval = first.result;
+      } else {
+        // The hooks beneath left it to you.
+        const behavior = await fromPage;
+        retval = behavior ? { ...first.result, decision: decisionOf(behavior) } : first.result;
+      }
+    } else {
+      retval = await beneath;
     }
     return retval;
   });

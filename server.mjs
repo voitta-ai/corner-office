@@ -56,6 +56,8 @@ const BRIDGE = 'corner-office';
 const BRIDGE_MS = 3000;
 const PICKUP_MS = 3000;
 const ASK_MS = 3000;
+// The mod waits for your verdict on one ask, again and again. The office holds each wait for this long at most.
+const HOLD_MS = 20000;
 
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((host) => `http://${host}`));
@@ -680,8 +682,8 @@ function answersOf(questions, picks) {
   return retval;
 }
 
-// Your answer to what a session asks: to allow a tool, for its channel to give, or to what Claude asks, for its mod to
-// give. Its terminal asks too, and the first answer counts.
+// Your answer to what a session asks: to allow a tool, for its mod or channel to give, or to what Claude asks, for its
+// mod to give. Its terminal asks too, and the first answer counts.
 async function answer(desk, { requestId, behavior, answers }) {
   const { pid } = desk.session;
   const ask = asks.get(pid)?.find((item) => item.requestId === requestId);
@@ -692,7 +694,7 @@ async function answer(desk, { requestId, behavior, answers }) {
     await handOver(pid, 'answers', { requestId, answers: picked });
   } else {
     if (behavior !== 'allow' && behavior !== 'deny') throw new Error('Answer allow or deny.');
-    if (bridgeOf(pid)?.kind !== 'channel') throw new Error('The channel of this session is not answering.');
+    if (!bridgeOf(pid)) throw new Error('Neither the mod nor the channel of this session is answering.');
     await handOver(pid, 'verdicts', { requestId, behavior });
   }
   // The terminal can have taken the answer while the page's was handed over, and then the question is gone.
@@ -776,11 +778,17 @@ function isQuestions(questions) {
   return retval;
 }
 
-// The channel tells what its session asks you to allow, with Claude Code's own words for it. The mod tells what Claude
-// asks you, with the options that it gives. Their labels are kept whole, because an answer has to be one of them.
-function noteAsk(pid, { requestId, tool, description, preview, questions }) {
+// The channel tells what its session asks you to allow, with Claude Code's own words for it. The mod tells the call as
+// Claude made it, which the office tells as it tells a step. The mod also tells what Claude asks you, with the options
+// that it gives. Their labels are kept whole, because an answer has to be one of them.
+function noteAsk(pid, { requestId, tool, description, preview, input, questions }) {
   let ask;
-  if (questions === undefined) {
+  if (input !== undefined) {
+    if (typeof requestId !== 'string' || typeof tool !== 'string' || typeof input !== 'object' || input === null) {
+      throw new Error('An ask has an id, a tool and its input.');
+    }
+    ask = { requestId, tool, description: toolDetail(input), preview: clip(JSON.stringify(input, null, 2), MAX_TEXT), at: Date.now() };
+  } else if (questions === undefined) {
     if (![requestId, tool, description, preview].every((value) => typeof value === 'string')) throw new Error('An ask has four texts.');
     ask = { requestId, tool, description: clip(description, MAX_TEXT), preview: clip(preview, MAX_TEXT), at: Date.now() };
   } else {
@@ -790,6 +798,22 @@ function noteAsk(pid, { requestId, tool, description, preview, questions }) {
   }
   asks.set(pid, [...(asks.get(pid) ?? []), ask]);
   publish([]);
+}
+
+// The mod waits here for your verdict on what it asked. The wait ends early once the ask is no longer open: the terminal
+// has answered it, or the session has moved on. The engine does not tell the mod.
+async function verdictFor(pid, requestId) {
+  const { verdicts } = outboxOf(pid);
+  const isOpen = () => (asks.get(pid) ?? []).some((ask) => ask.requestId === requestId);
+  const deadline = Date.now() + HOLD_MS;
+  let item = verdicts.find((each) => each.requestId === requestId);
+  while (!item && isOpen() && Date.now() < deadline) {
+    await sleep(100);
+    item = verdicts.find((each) => each.requestId === requestId);
+  }
+  if (item) verdicts.splice(verdicts.indexOf(item), 1);
+  const retval = item ? { behavior: item.behavior } : { isOpen: isOpen() };
+  return retval;
 }
 
 // The mod could not give it to Claude: for one, after you stopped the session and have typed nothing in it since.
@@ -813,11 +837,13 @@ async function bridgeRequest(request, response) {
     } else if (pathname === '/next' && (kind === 'mod' || kind === 'channel')) {
       bridges.set(pid, { kind, seenAt: Date.now() });
       const box = outboxOf(pid);
-      // Only a channel can allow a tool, and only the mod can answer what Claude asks.
+      // The channel takes your verdicts here, and the mod your answers to what Claude asks. The mod takes a verdict at /wait.
       const [verdicts, answers] = [kind === 'channel' ? box.verdicts.splice(0) : [], kind === 'mod' ? box.answers.splice(0) : []];
       [status, body] = [200, JSON.stringify({ texts: box.texts.splice(0), verdicts, answers })];
     } else if (pathname === '/ask' && request.method === 'POST') {
       noteAsk(pid, await readJson(request));
+    } else if (pathname === '/wait') {
+      [status, body] = [200, JSON.stringify(await verdictFor(pid, searchParams.get('requestId')))];
     } else if (pathname === '/dropped' && request.method === 'POST') {
       noteDrop(pid, await readJson(request));
     } else {
@@ -920,6 +946,7 @@ http.createServer(handle).listen(PORT, '127.0.0.1', () => {
   console.log(`Then start a session with the mod: claude --plugin-dir ${shellPath(path.join(import.meta.dirname, 'mod'))}`);
   console.log(`Or with the channel: claude --mcp-config ${shellPath(MCP_CONFIG)} --dangerously-load-development-channels server:${BRIDGE}`);
 });
+// An open ask needs it too, with no page open: it is over once its session no longer waits, and the mod waits till then.
 setInterval(() => {
-  if (clients.size) poll();
+  if (clients.size || asks.size) poll();
 }, POLL_MS);

@@ -64,8 +64,8 @@ office gets it as typed by you instead: see below.
 ## Writing as you, and answering for you
 
 To have what you write reach Claude as if you had typed it, start the session with the mod or the channel of the
-office, and sign in. With the mod, the page also shows what Claude asks you, and you can answer. With the channel, it
-shows when the session asks to run a tool, and you can answer.
+office, and sign in. The page then also shows when the session asks to run a tool, and you can answer. With the mod,
+it shows what Claude asks you too.
 
 **Sign in.** When the office starts, it prints a link, and the commands below with the paths filled in. Open the link
 once in your browser. Until you do, what you write goes to the inbox, and the page has no Answer, Allow or Deny.
@@ -87,21 +87,23 @@ claude --mcp-config ~/.corner-office/mcp.json --dangerously-load-development-cha
 Claude Code asks you to confirm that the channel is for local development.
 
 Once a session runs one of them, its desk says "with the mod" or "with the channel", and its field says "Write to ...
-as you": what you send goes to Claude as yours. A session with the mod shows what Claude asks you on the page, with
-its options and Answer. A session with the channel that asks to run a tool shows what it would run on the page, with
-Allow and Deny. Its terminal asks too, and the first answer counts: a question that the page answers first goes away
-from the terminal. An answer counts for that call only.
+as you": what you send goes to Claude as yours. A session that asks to run a tool shows what it would run on the page,
+with Allow and Deny. A session with the mod also shows what Claude asks you, with its options and Answer. Its terminal
+asks too, and the first answer counts: what the page answers first goes away from the terminal. An answer counts for
+that call only.
 
 | | The mod | The channel |
 |---|---|---|
 | What you send as you | Claude reads it as typed by you. | Claude reads it in a `<channel source="corner-office">` tag, with the channel's instructions to take it as yours. |
-| Permission prompts | Not answered from the page. | Tool approvals. Not questions, plan approvals or trust dialogs. |
+| Permission prompts | Tool approvals. Not plan approvals or trust dialogs. | Tool approvals. Not questions, plan approvals or trust dialogs. |
 | Questions that Claude asks you | Answered by picking from their options, for one question or several. Not with an answer that you type. | Not answered from the page. |
 | Needs | Your organization lets you load mods of your own (no `allowManagedModsOnly`), and allows WebFetch, whose policy also covers the requests of a mod. | Channels are a research preview, for interactive sessions signed in through claude.ai or a Console API key, not on Bedrock, Google Cloud or Foundry. On Team and Enterprise plans, the organization has to turn them on. |
 
 - After you stop a turn with Esc, the mod can give Claude nothing until you type in its terminal. The page says that
   your message was not delivered, and why.
 - What you send counts as read when it shows in the session's transcript. Until then it is marked "not read yet".
+- With the mod, a PermissionRequest hook in your own settings still runs, and its answer counts if it comes first. An
+  answer from the page cuts it off.
 - The mod and the channel reach the office over a socket in `~/.corner-office`, a folder that only you can open, so
   they need no key.
 
