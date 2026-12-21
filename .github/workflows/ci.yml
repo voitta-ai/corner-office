@@ -40,8 +40,10 @@ jobs:
           grep -o 'Hello, office' "$RUNNER_TEMP/events"
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: elsewhere.example' http://localhost:4200/events)" = 403
 
-  # To cut a release, run "npm version <new version> --no-git-tag-version", which updates package.json and the lock file.
-  # A version without a release gets its tag and release here.
+  # To cut a release, run "npm version <new version> --no-git-tag-version", which updates package.json and the lock file,
+  # and write what it brings in docs/release-notes/v<new version>.md. A version without a release gets its tag and its
+  # release here, with those notes. Without them, GitHub writes notes from merged pull requests, which this repository
+  # does not use.
   release:
     if: github.event_name == 'push'
     needs: check
@@ -55,8 +57,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="v$(jq -r .version package.json)"
+          notes="docs/release-notes/$version.md"
           if gh release view "$version" > /dev/null 2>&1; then
             echo "$version is already released."
+          elif [ -f "$notes" ]; then
+            gh release create "$version" --title "$version" --notes-file "$notes" --target "$GITHUB_SHA"
           else
+            echo "::warning::There is no $notes, so GitHub writes the notes of $version."
             gh release create "$version" --title "$version" --generate-notes --target "$GITHUB_SHA"
           fi
