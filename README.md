@@ -19,6 +19,20 @@ Then open http://localhost:4200. To exit, press Ctrl+C in the terminal where it 
 From a clone, run `npm install` once, then `npm start`. It needs Node 20.11 or later. Set `PORT` to use another port,
 and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
 
+## Contents
+
+- [What you see](#what-you-see)
+- [Chains](#chains)
+- [Writing to a session](#writing-to-a-session)
+- [Writing as you, and answering for you](#writing-as-you-and-answering-for-you)
+- [Renaming a session](#renaming-a-session)
+- [Reviewing a day](#reviewing-a-day)
+  - [Leaving sessions out](#leaving-sessions-out)
+- [Where the data comes from](#where-the-data-comes-from)
+- [Privacy](#privacy)
+- [Prior art](#prior-art)
+- [License](#license)
+
 ## What you see
 
 | At the desk | Session status |
