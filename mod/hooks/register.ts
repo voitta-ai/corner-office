@@ -60,6 +60,8 @@ export const register: Register = (on) => {
   // page is the call's result, and the engine takes the question away from the terminal.
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     const asked = next(e);
+    // Once the page has answered, nothing waits for the terminal, and the engine ends what it asks there.
+    asked.catch(() => undefined);
     let retval;
     if (office) {
       const { pid, socketPath } = office;
@@ -73,7 +75,6 @@ export const register: Register = (on) => {
         const result = { result: { questions: e.questions, answers } };
         return result;
       });
-      asked.catch(() => undefined);
       try {
         retval = await Promise.race([asked, answered]);
       } finally {
