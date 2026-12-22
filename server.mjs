@@ -307,7 +307,7 @@ function entriesOf(desk, record) {
   } else if (record.type === 'assistant') {
     found = record.message.content.map((block) => outgoing(desk, block, record.message));
   } else if (record.type === 'user' && record.toolUseResult?.answers) {
-    found = [{ kind: 'prompt', text: Object.values(record.toolUseResult.answers).join('\n') }];
+    found = [{ kind: 'prompt', isAnswer: true, text: Object.values(record.toolUseResult.answers).join('\n') }];
   } else if (record.type === 'user') {
     const { content } = record.message;
     const results = Array.isArray(content) ? content.filter((block) => block.type === 'tool_result') : [];
