@@ -600,7 +600,10 @@ export function newPixelPass(renderer) {
       uniform float near;
       uniform float far;
       varying vec2 at;
-      float depthAt(vec2 offset) { return texture2D(depths, at + offset * dot1).x; }
+      float depthAt(vec2 offset) {
+        float depth = texture2D(depths, at + offset * dot1).x;
+        return depth;
+      }
       void main() {
         float here = depthAt(vec2(0.0));
         float distance = near * far / (far - here * (far - near));
