@@ -88,10 +88,12 @@ const smooth = (share) => {
 
 // --- Walking ---
 
-// Along the aisles and between the desks. To get up or to sit down, people use the side of their desk.
+// Along the aisles and between the desks. To get up or to sit down, people use the side of their desk. You use the exit of
+// your office that is nearest.
 function route(from, to) {
   const beside = (place, other) => {
-    const retval = place.isSeat ? place.x + (other.x < place.x ? -1 : 1) * CELL.x / 2 : place.x;
+    const exits = place.exits ?? (place.isSeat ? [-1, 1].map((side) => place.x + side * CELL.x / 2) : [place.x]);
+    const retval = exits.reduce((best, next) => (Math.abs(next - other.x) <= Math.abs(best - other.x) ? next : best));
     return retval;
   };
   const [start, end] = [beside(from, to), beside(to, from)];
@@ -287,11 +289,11 @@ async function meet(show, speaker, listener) {
   ]);
 }
 
-// Sessions talk face to face. You stay in your office, so your prompts and their answers go by letter,
-// and so does everything when time is short.
-async function act(show, step, { isLetter = false, pace = 1 } = {}) {
+// Sessions talk face to face, and you go to see them when isInPerson says so. Your other prompts and all answers go by
+// letter, and so does everything when time is short.
+async function act(show, step, { isLetter = false, isInPerson = false, pace = 1 } = {}) {
   const [speaker, listener] = [figures.get(step.from), figures.get(step.to)];
-  if (isLetter || !speaker || !listener || speaker.kind === 'you' || listener.kind === 'you') {
+  if (isLetter || !speaker || !listener || (speaker.kind === 'you' && !isInPerson) || listener.kind === 'you') {
     const hush = speaker && say(speaker, step.text);
     await Promise.all([post(show, step), show.play(timeToRead(step.text) * pace)]);
     hush?.();
@@ -304,8 +306,9 @@ async function act(show, step, { isLetter = false, pace = 1 } = {}) {
 
 // --- Camera ---
 
-// What the page wants to see comes first. Otherwise the camera moves in on whoever is talking right now,
-// but not while someone is pointing at the floor: that would move the desk that they are about to click.
+// What the page wants to see comes first, and you with it when you go there. Otherwise the camera moves in on whoever is
+// talking right now, but not while someone is pointing at the floor: that would move the desk that they are about to
+// click.
 let chosen = [];
 const meetings = new Map();
 
@@ -313,7 +316,8 @@ function aim() {
   if (stageSet) return;
   const talking = [...new Set([...meetings.values()].flat())];
   const isCalm = talking.length <= 4 && !reducedMotion.matches && !isPointedAt();
-  lookAt(chosen.length || !isCalm ? chosen : talking);
+  const visit = [...meetings.values()].find((ids) => ids.includes(YOU) && chosen.some((id) => ids.includes(id)));
+  lookAt(isCalm && (visit || !chosen.length) ? visit ?? talking : chosen);
 }
 
 export function focusOn(ids) {
@@ -347,10 +351,12 @@ async function performStep(step, delay, names) {
   } else {
     // Nobody leaves a visitor alone, goes to see someone who is out, or stands in line behind three others.
     const canMeet = listener && !listener.isActing && !guestsOf(speaker).length && guestsOf(listener).length < GUEST_SPOTS.length;
+    // What you do on this page is not read yet when it gets here. What you type in a terminal is.
+    const isInPerson = speaker.kind === 'you' && !step.readAt;
     speaker.isActing = true;
-    if (canMeet && speaker.kind === 'desk' && listener.kind === 'desk') meetings.set(step, [step.from, step.to]);
+    if (canMeet && (speaker.kind === 'desk' || isInPerson) && listener.kind === 'desk') meetings.set(step, [step.from, step.to]);
     aim();
-    await act(live, step, { isLetter: !canMeet });
+    await act(live, step, { isLetter: !canMeet, isInPerson });
     meetings.delete(step);
     aim();
     if (speaker.host && speaker.kind !== 'robot') await goHome(live, speaker);

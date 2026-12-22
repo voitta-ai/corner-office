@@ -484,7 +484,8 @@ export function planRoom(count, aspect) {
       return seat;
     }),
     aisles: Array.from({ length: rows }, (_, row) => STRIP + row * ROW - 0.1),
-    you: { x: width / 2, z: 0.85, yaw: 0 },
+    // Your desk is wider than the others.
+    you: { x: width / 2, z: 0.85, yaw: 0, exits: SIDES.map((side) => width / 2 + side * 1.25) },
     door: { x: width - 0.4, z: STRIP },
     lobby: { x: width - 2.4, z: STRIP - 1.2 },
     // What the camera has to show.

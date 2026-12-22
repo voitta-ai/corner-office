@@ -393,6 +393,11 @@ function renderHeader(desk, chain) {
   setText(subtitle, text);
 }
 
+// You go to a desk to give your answer. No transcript tells of it, so no step does either.
+function answerInPerson(pid, text) {
+  if (!isFlat) perform([{ from: YOU, to: deskId(pid), text }], talk.names);
+}
+
 function newAsk(pid, { requestId, tool, description, preview }) {
   const buttons = ['Allow', 'Deny'].map((label) => element('button', '', label));
   const retval = element('li', 'ask', element('strong', '', `${toolName(tool)}: ${description}`), element('pre', '', preview),
@@ -404,6 +409,7 @@ function newAsk(pid, { requestId, tool, description, preview }) {
       for (const each of buttons) each.disabled = true;
       asked.problem = await post('/verdict', { pid, requestId, behavior: button.textContent.toLowerCase() });
       for (const each of buttons) each.disabled = false;
+      if (!asked.problem) answerInPerson(pid, button.textContent);
       renderPanel();
     });
   }
@@ -421,9 +427,11 @@ function newQuestions(pid, { requestId, questions }) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const [asked, button, data] = [view, form.querySelector('button'), new FormData(form)];
+    const answers = questions.map((_, i) => data.getAll(String(i)));
     button.disabled = true;
-    asked.problem = await post('/verdict', { pid, requestId, answers: questions.map((_, i) => data.getAll(String(i))) });
+    asked.problem = await post('/verdict', { pid, requestId, answers });
     button.disabled = false;
+    if (!asked.problem) answerInPerson(pid, answers.flat().join(', '));
     renderPanel();
   });
   const retval = element('li', 'ask', form, element('span', 'hint', 'Answer it in its terminal, or sign in to answer it here.'));
