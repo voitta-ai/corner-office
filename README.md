@@ -107,8 +107,9 @@ with it:
 claude --plugin-dir <the folder of the office>/mod
 ```
 
-Or link it into the folder of your skills once, and every new session has it. In a session that is already open,
-`/reload-plugins` loads it. Do this from a clone: the copy that `npx` keeps can go away.
+Or link it into the folder of your skills once, and every new session has it. The link needs the full path, which the
+office prints when it starts. In a session that is already open, `/reload-plugins` loads it. Do this from a clone: the
+copy that `npx` keeps can go away.
 
 ```bash
 mkdir -p ~/.claude/skills
