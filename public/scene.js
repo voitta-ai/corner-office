@@ -8,6 +8,7 @@ import { isPixelArt } from './look.js';
 import { buildPerson, buildRobot } from './people.js';
 import * as pixels from './pixels.js';
 import * as loft from './room.js';
+import { style } from './styles.js';
 
 const { CELL, discard } = loft;
 const { buildDesk, buildRoom, planRoom } = isPixelArt ? pixels : loft;
@@ -18,7 +19,8 @@ const CLOSE_UP = isPixelArt ? { azimuth: 0, elevation: 0.42 } : { azimuth: 0.48,
 const SUN = isPixelArt
   ? { color: '#ffffff', strength: 1.5, from: [-0.45, 1.3, 0.65] }
   : { color: '#ffdcb8', strength: 2.2, from: [0.75, 1.25, 0.5] };
-const GLOW = { typing: ['#ffb45e', 0.2], waving: ['#ff4330', 0.95], coffee: ['#ffb45e', 0.06], asleep: ['#7d8cff', 0.1] };
+const LIGHT = style?.light ?? '#ffb45e';
+const GLOW = { typing: [LIGHT, 0.2], waving: ['#ff4330', 0.95], coffee: [LIGHT, 0.06], asleep: ['#7d8cff', 0.1] };
 
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 export const world = new Scene();
@@ -387,7 +389,7 @@ export function openScene(canvas, container, onReshape) {
   renderer.shadowMap.autoUpdate = false;
   if (isPixelArt) {
     renderer.shadowMap.type = BasicShadowMap;
-    world.background = new Color('#2a1716');
+    world.background = new Color(style.background);
     draw = pixels.newPixelPass(renderer);
   } else {
     reflect();
