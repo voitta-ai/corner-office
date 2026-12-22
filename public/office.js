@@ -1,6 +1,7 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
 // Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
+import { isPixelArt } from './look.js';
 import { deskAt, leaveOut, loadDay, newClock } from './review.js';
 import { openScene, seatDesks } from './scene.js';
 import {
@@ -43,6 +44,7 @@ const dayStatus = document.getElementById('day-status');
 const leaveOutField = document.getElementById('leave-out');
 const leaveOutList = leaveOutField.querySelector('ul');
 const showDayButton = document.getElementById('show-day');
+const lookField = document.getElementById('look');
 
 const desks = new Map();
 const closed = new Map();
@@ -752,15 +754,22 @@ document.addEventListener('visibilitychange', () => {
 });
 
 try {
-  openScene(document.getElementById('room'), floor);
+  openScene(document.getElementById('room'), floor, render);
 } catch {
   // No WebGL: the desks become a plain list, and nothing is acted out.
   isFlat = true;
   floor.classList.add('flat');
+  lookField.hidden = true;
 }
 
 if (address.has('day')) startReview(address.get('day'), true);
 else listen();
+
+lookField.value = isPixelArt ? 'pixels' : 'loft';
+lookField.addEventListener('change', () => {
+  localStorage.setItem('look', lookField.value);
+  location.reload();
+});
 
 tabs.addEventListener('click', ({ target }) => {
   if (target.dataset.view) show({ name: target.dataset.view });

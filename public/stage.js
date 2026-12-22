@@ -4,6 +4,7 @@ import {
 } from './three.module.js';
 import { box, join, paintTexture, part } from './kit.js';
 import { YOU } from './chains.js';
+import { isPixelArt } from './look.js';
 import { discard, halo, solid } from './room.js';
 import {
   addRobot, addVisitor, CELL, figures, getPlan, isPointedAt, lookAt, onBeat, pin, reducedMotion, removeFigure, world,
@@ -439,7 +440,8 @@ function buildArc({ from, to, numbers }) {
   for (let i = 0; i < uv.count; i += 1) uv.setX(i, uv.getX(i) * length / 0.7);
   const color = COLORS[kindOf({ from, to })];
   const line = new MeshBasicMaterial({ color, map: flowTexture, transparent: true, depthWrite: false, toneMapped: false });
-  const tip = new MeshBasicMaterial({ color, transparent: true, toneMapped: false });
+  // In the pixel look, what writes its depth gets a line of ink around it. A dimmed arrow must not.
+  const tip = new MeshBasicMaterial({ color, transparent: true, depthWrite: !isPixelArt, toneMapped: false });
   const cone = new Mesh(new ConeGeometry(0.075, 0.2, 12), tip);
   const last = bow(0.97);
   cone.position.copy(last);

@@ -4,7 +4,9 @@ import {
   Bone, CapsuleGeometry, Group, Mesh, MeshBasicMaterial, Skeleton, SkinnedMesh, Sprite, SpriteMaterial, TorusGeometry,
   Uint16BufferAttribute, Float32BufferAttribute,
 } from './three.module.js';
+import { castParts, lookOf as castFor } from './cast.js';
 import { ball, box, dice, join, paintTexture, part, pick, rod } from './kit.js';
+import { isPixelArt } from './look.js';
 import { solid } from './room.js';
 
 const SKINS = ['#f5cfae', '#e3ab80', '#c98a5c', '#95603c', '#6b4329'];
@@ -144,7 +146,7 @@ function bodyParts(look) {
 
 function buildBody(look) {
   const names = Object.keys(JOINTS);
-  const parts = bodyParts(look);
+  const parts = isPixelArt ? castParts(look) : bodyParts(look);
   const counts = names.map((name) => parts[name].reduce((sum, item) => sum + item.attributes.position.count, 0));
   const geometry = join(names.flatMap((name) => parts[name]));
   const total = counts.reduce((sum, count) => sum + count, 0);
@@ -294,7 +296,8 @@ const snoreTexture = paintTexture(64, 64, (context) => {
 // --- Figures: who can stand, walk and talk in the room ---
 
 export function buildPerson(seed) {
-  const { mesh, bones } = buildBody(seed === 'you' ? YOUR_LOOK : lookOf(seed));
+  const look = seed === 'you' ? YOUR_LOOK : lookOf(seed);
+  const { mesh, bones } = buildBody(isPixelArt ? castFor(seed) : look);
   const roll = dice(`time ${seed}`);
   const offset = roll() * 60;
   const mug = cup();
@@ -327,12 +330,13 @@ export function buildPerson(seed) {
       const rise = (time * 0.28 + i / 3) % 1;
       snore.visible = name === 'asleep';
       snore.position.set(0.12 + rise * 0.22, 0.95 + rise * 0.6, 0.4);
-      snore.scale.setScalar(0.1 + rise * 0.14);
+      snore.scale.setScalar((0.1 + rise * 0.14) * (isPixelArt ? 2 : 1));
       snore.material.opacity = Math.sin(rise * Math.PI);
     });
   }
 
-  const retval = { mesh, pose, height: 1.42, sittingHeight: 1.33 };
+  const height = isPixelArt ? 1.54 : 1.42;
+  const retval = { mesh, pose, height, sittingHeight: height - 0.09 };
   return retval;
 }
 
