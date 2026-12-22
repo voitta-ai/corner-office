@@ -435,7 +435,8 @@ export function planRoom(count) {
     seats: Array.from({ length: columns * rows }, (_, i) => ({ x: EDGE + (i % columns + 0.5) * CELL.x, z: STRIP + 0.7 + Math.floor(i / columns) * CELL.z })),
     // People walk between the rows, along the z that these give, and between the desks.
     aisles: Array.from({ length: rows }, (_, row) => STRIP + row * CELL.z - 0.1),
-    you: { x: 1.75, z: 0.75, yaw: 0.5 },
+    // Your way out is the gap in the glass.
+    you: { x: 1.75, z: 0.75, yaw: 0.5, exits: [OFFICE.width - 0.6] },
     door: { x: width - 0.95, z: 0.3 },
     lobby: { x: width - EDGE - CELL.x + 0.65, z: STRIP - 0.75 },
   };

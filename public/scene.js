@@ -242,12 +242,11 @@ function layOut(count) {
   sun.position.copy(sun.target.position).add(new Vector3(...SUN.from).multiplyScalar(reach));
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 3 });
   sun.shadow.camera.updateProjectionMatrix();
-  const { x, z, yaw } = plan.you;
-  const home = { x, z, yaw, isSeat: true };
+  const home = { ...plan.you, isSeat: true };
   if (!figures.has(YOU)) addFigure(YOU, { rig: buildPerson(YOU), home, rest: 'coffee', name: 'You', kind: 'you' });
   const you = figures.get(YOU);
-  Object.assign(you.home, { x, z });
-  if (you.isSitting) Object.assign(you.at, { x, z });
+  Object.assign(you.home, home);
+  if (you.isSitting) Object.assign(you.at, home);
   for (const { id, seat, desk, home: place, at, isSitting } of figures.values()) {
     if (!desk) continue;
     Object.assign(seat, plan.seats[seat.index]);
@@ -404,6 +403,7 @@ export function openScene(canvas, container, onReshape) {
     if (plan && isPixelArt) onReshape();
   }).observe(floor);
   floor.addEventListener('pointermove', () => { lastPointed = performance.now(); });
+  floor.addEventListener('pointerleave', () => { lastPointed = -Infinity; });
   requestAnimationFrame(tick);
 }
 

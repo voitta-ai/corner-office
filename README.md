@@ -1,9 +1,9 @@
 # Corner Office
 
 A 3D loft for the Claude Code sessions running on this machine. Each live session is a person at a desk, and you have
-the corner office. Sessions walk over to each other to talk, letters carry your prompts and the answers, and robots are
-the subagents at work. Click a desk to read its conversation, write to the session, or rename it. Or play back a day
-gone by.
+the corner office. Sessions walk over to each other to talk, and you walk over to them when you write or answer on the
+page. Letters carry the rest, and robots are the subagents at work. Click a desk to read its conversation, write to the
+session, or rename it. Or play back a day gone by.
 
 ![Ten sessions in a brick loft, four of them at work, with the latest mail beside it](docs/office.jpg)
 
@@ -46,7 +46,8 @@ and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
 | In the room | What happened |
 |---|---|
 | A session walks over to another one and talks | It sent that session a message. The camera moves in, unless your pointer is on the floor. |
-| A letter flies | Your prompt, the answer to it, or a message while one of the two is already in a conversation |
+| You walk over to a session and talk | You wrote to it on the page, or answered what it asked there. |
+| A letter flies | Your prompt in a terminal, an answer to you, or a message while one of the two is already in a conversation |
 | A letter lies on a desk | A message that its session has not read yet |
 | A robot works at a desk | A subagent. It hears its task, reports, and leaves. |
 
