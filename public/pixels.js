@@ -52,11 +52,11 @@ function pixelTexture(width, height, paint) {
 
 const brickTexture = pixelTexture(112, 96, (context, width, height) => {
   const roll = dice('pixel brick');
-  context.fillStyle = '#4f2828';
+  context.fillStyle = '#462426';
   context.fillRect(0, 0, width, height);
   for (let row = 0; row < height / 6; row += 1) {
     for (let x = (row % 2) * -7; x < width; x += 14) {
-      const color = pick(['#733a32', '#6b352f', '#7b4035', '#70382f'], roll);
+      const color = pick(['#653430', '#5e302d', '#6c3933', '#62322d'], roll);
       for (const left of x < 0 ? [x, x + width] : [x]) {
         context.fillStyle = color;
         context.fillRect(left, row * 6, 13, 5);
@@ -71,26 +71,26 @@ const brickTexture = pixelTexture(112, 96, (context, width, height) => {
 
 const floorTexture = pixelTexture(90, 192, (context, width, height) => {
   const roll = dice('pixel floor');
-  for (let left = 0; left < width; left += 9) {
+  for (let left = 0; left < width; left += 6) {
     let y = -Math.floor(roll() * height);
     const start = y;
     while (y < start + height) {
       const length = Math.min(60 + Math.floor(roll() * 70), start + height - y);
-      const color = pick(['#c06d3f', '#b8663b', '#bb693d', '#c4713f', '#b3623a'], roll);
+      const color = pick(['#b0623c', '#ac5f3a', '#b4653e'], roll);
       for (const top of [y, y + height]) {
         context.fillStyle = color;
-        context.fillRect(left, top, 9, length);
-        context.fillStyle = '#8e4a2f';
-        context.fillRect(left, top, 9, 1);
+        context.fillRect(left, top, 6, length);
+        context.fillStyle = '#935033';
+        context.fillRect(left, top, 6, 1);
       }
-      for (let i = 0; i < 4; i += 1) {
-        const streak = [left + 2 + Math.floor(roll() * 6), y + Math.floor(roll() * length), 1, 8 + Math.floor(roll() * 26)];
-        context.fillStyle = roll() < 0.5 ? 'rgba(90, 30, 10, 0.16)' : 'rgba(255, 200, 140, 0.12)';
+      for (let i = 0; i < 2; i += 1) {
+        const streak = [left + 2 + Math.floor(roll() * 3), y + Math.floor(roll() * length), 1, 8 + Math.floor(roll() * 26)];
+        context.fillStyle = roll() < 0.5 ? 'rgba(90, 30, 10, 0.1)' : 'rgba(255, 200, 140, 0.1)';
         for (const shift of [0, height]) context.fillRect(streak[0], streak[1] + shift, streak[2], streak[3]);
       }
       y += length;
     }
-    context.fillStyle = '#86422c';
+    context.fillStyle = '#7d402d';
     context.fillRect(left, 0, 1, height);
   }
 });
@@ -361,11 +361,11 @@ const THINGS = {
   code: () => {
     const retval = {
       parts: [
-        ...monitor(-0.42, 0.6, -0.35), ...monitor(0.42, 0.6, 0.35), ...keyboard(),
+        ...monitor(-0.45, 0.64, -0.35), ...monitor(0.45, 0.64, 0.35), ...keyboard(),
         box('#f4f1ea', [0.08, 0.11, 0.08], [0.05, TOP + 0.055, 0.78]),
         box('#b5622c', [0.082, 0.05, 0.082], [0.05, TOP + 0.04, 0.78]),
       ],
-      lights: SIDES.map((side) => box('#7fe06a', [0.03, 0.015, 0.02], [side * 0.62, TOP + 0.18, 0.55], { turn: [0, side * 0.35, 0] })),
+      lights: SIDES.map((side) => box('#7fe06a', [0.03, 0.015, 0.02], [side * 0.65, TOP + 0.18, 0.59], { turn: [0, side * 0.35, 0] })),
     };
     return retval;
   },
@@ -373,7 +373,7 @@ const THINGS = {
     const turn = [0, 0.3, 0];
     const retval = {
       parts: [
-        ...monitor(-0.42, 0.6, -0.4), ...keyboard(),
+        ...monitor(-0.45, 0.64, -0.4), ...keyboard(),
         box('#20222c', [0.09, 0.012, 0.17], [0.42, TOP + 0.008, 0.55], { turn }),
         box('#7fb0c8', [0.07, 0.006, 0.13], [0.42, TOP + 0.016, 0.55], { turn }),
       ],
@@ -492,6 +492,9 @@ export function planRoom(count, aspect) {
   return retval;
 }
 
+// Kept for the next room: a resize builds many, and the glow of the sign takes longer to paint than all the rest to build.
+let neon;
+
 export function buildRoom(plan) {
   const { width, depth } = plan;
   const middle = width / 2;
@@ -559,7 +562,7 @@ export function buildRoom(plan) {
 
   const desk = buildDesk(YOU);
   desk.position.set(plan.you.x, 0, plan.you.z);
-  const neon = buildNeon();
+  neon ??= buildNeon();
   neon.position.set(middle, 3.02, 0.03);
   // None of these lamps goes up when the camera comes near.
   retval.userData.lamps = [];
@@ -606,7 +609,7 @@ export function newPixelPass(renderer) {
         float gap = max(across, along) * distance * distance * (far - near) / (near * far);
         gl_FragColor = texture2D(colors, at);
         #include <colorspace_fragment>
-        vec3 color = floor(gl_FragColor.rgb * 20.0 + 0.5) / 20.0;
+        vec3 color = floor(gl_FragColor.rgb * 32.0 + 0.5) / 32.0;
         gl_FragColor.rgb = mix(color, vec3(0.08, 0.04, 0.06), smoothstep(0.05, 0.08, gap));
       }`,
   });

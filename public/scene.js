@@ -16,7 +16,7 @@ const FOV = 22;
 const OVERVIEW = isPixelArt ? pixels.OVERVIEW : { azimuth: 0.6, elevation: 0.62 };
 const CLOSE_UP = isPixelArt ? { azimuth: 0, elevation: 0.42 } : { azimuth: 0.48, elevation: 0.45 };
 const SUN = isPixelArt
-  ? { color: '#fff1dc', strength: 1.5, from: [-0.45, 1.3, 0.65] }
+  ? { color: '#ffffff', strength: 1.5, from: [-0.45, 1.3, 0.65] }
   : { color: '#ffdcb8', strength: 2.2, from: [0.75, 1.25, 0.5] };
 const GLOW = { typing: ['#ffb45e', 0.2], waving: ['#ff4330', 0.95], coffee: ['#ffb45e', 0.06], asleep: ['#7d8cff', 0.1] };
 
@@ -347,7 +347,7 @@ function tick(now) {
 }
 
 function light() {
-  world.add(isPixelArt ? new AmbientLight('#ffe9e0', 1.75) : new HemisphereLight('#a9a6ff', '#5a3d3a', 0.95));
+  world.add(isPixelArt ? new AmbientLight('#ffffff', 1.65) : new HemisphereLight('#a9a6ff', '#5a3d3a', 0.95));
   sun = new DirectionalLight(SUN.color, SUN.strength);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
