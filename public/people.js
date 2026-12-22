@@ -8,6 +8,7 @@ import { castParts, lookOf as castFor } from './cast.js';
 import { ball, box, dice, join, paintTexture, part, pick, rod } from './kit.js';
 import { isPixelArt } from './look.js';
 import { solid } from './room.js';
+import { style } from './styles.js';
 
 const SKINS = ['#f5cfae', '#e3ab80', '#c98a5c', '#95603c', '#6b4329'];
 const HAIRS = ['#2a1c18', '#5a3420', '#a5562a', '#dcb35c', '#9a9ca6', '#7a3f8f', '#1f2a44'];
@@ -289,7 +290,7 @@ const cup = () => {
 const snoreTexture = paintTexture(64, 64, (context) => {
   context.font = '700 52px "American Typewriter", "Courier New", monospace';
   context.textAlign = 'center';
-  context.fillStyle = '#fff3d6';
+  context.fillStyle = style?.snore ?? '#fff3d6';
   context.fillText('z', 32, 46);
 });
 

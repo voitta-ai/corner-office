@@ -1,5 +1,5 @@
 // The pixel office: the room in the picture of wickedapp/openclaw-office, built anew in code. Its people are in cast.js.
-// Both follow that picture closely, so here is its licence:
+// Both follow that picture closely, so here is its license:
 //
 // MIT License
 //
@@ -23,13 +23,16 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 import {
-  DepthTexture, Group, HalfFloatType, Mesh, MeshBasicMaterial, MeshToonMaterial, NearestFilter,
-  NearestMipmapNearestFilter, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector2, WebGLRenderTarget,
+  AdditiveBlending, CatmullRomCurve3, ConeGeometry, DepthTexture, DoubleSide, Group, HalfFloatType, Mesh,
+  MeshBasicMaterial, MeshToonMaterial, NearestFilter, PlaneGeometry, ShaderMaterial, SphereGeometry, TubeGeometry,
+  Vector2, Vector3, WebGLRenderTarget,
 } from './three.module.js';
 import { lookOf } from './cast.js';
 import { YOU } from './chains.js';
-import { ball, box, dice, join, paintTexture, part, pick, rod } from './kit.js';
+import { ball, box, dice, join, part, pick, rod } from './kit.js';
+import { styleName } from './look.js';
 import { buildNeon, CELL, halo, pool, shining, solid, tones } from './room.js';
+import { panes, style } from './styles.js';
 
 const WALL = 3.6;
 const STRIP = 3.9;
@@ -37,80 +40,22 @@ const ROW = 3.8;
 const TEXELS = 32;
 const SIDES = [-1, 1];
 const INK = '#140b10';
-const TIMBER = '#773e2d';
-const LEAVES = ['#5f8a3c', '#4c7434', '#79a148', '#3f6230'];
-const SIGN = [['VOITTA', '#ff9a2e', '#ffeeb0'], ['-', '#22b8dc', '#ccfafd']];
 
 export const OVERVIEW = { azimuth: 0, elevation: 0.55 };
 
 // --- Surfaces ---
 
-function pixelTexture(width, height, paint) {
-  const retval = paintTexture(width, height, paint);
-  Object.assign(retval, { magFilter: NearestFilter, minFilter: NearestMipmapNearestFilter, anisotropy: 1 });
-  return retval;
-}
-
-const brickTexture = pixelTexture(112, 96, (context, width, height) => {
-  const roll = dice('pixel brick');
-  context.fillStyle = '#462426';
-  context.fillRect(0, 0, width, height);
-  for (let row = 0; row < height / 6; row += 1) {
-    for (let x = (row % 2) * -7; x < width; x += 14) {
-      const color = pick(['#653430', '#5e302d', '#6c3933', '#62322d'], roll);
-      for (const left of x < 0 ? [x, x + width] : [x]) {
-        context.fillStyle = color;
-        context.fillRect(left, row * 6, 13, 5);
-        context.fillStyle = 'rgba(255, 170, 130, 0.12)';
-        context.fillRect(left, row * 6, 13, 1);
-        context.fillStyle = 'rgba(30, 5, 15, 0.16)';
-        context.fillRect(left, row * 6 + 4, 13, 1);
-      }
-    }
-  }
-});
-
-const floorTexture = pixelTexture(90, 192, (context, width, height) => {
-  const roll = dice('pixel floor');
-  for (let left = 0; left < width; left += 6) {
-    let y = -Math.floor(roll() * height);
-    const start = y;
-    while (y < start + height) {
-      const length = Math.min(60 + Math.floor(roll() * 70), start + height - y);
-      const color = pick(['#b0623c', '#ac5f3a', '#b4653e'], roll);
-      for (const top of [y, y + height]) {
-        context.fillStyle = color;
-        context.fillRect(left, top, 6, length);
-        context.fillStyle = '#935033';
-        context.fillRect(left, top, 6, 1);
-      }
-      for (let i = 0; i < 2; i += 1) {
-        const streak = [left + 2 + Math.floor(roll() * 3), y + Math.floor(roll() * length), 1, 8 + Math.floor(roll() * 26)];
-        context.fillStyle = roll() < 0.5 ? 'rgba(90, 30, 10, 0.1)' : 'rgba(255, 200, 140, 0.1)';
-        for (const shift of [0, height]) context.fillRect(streak[0], streak[1] + shift, streak[2], streak[3]);
-      }
-      y += length;
-    }
-    context.fillStyle = '#7d402d';
-    context.fillRect(left, 0, 1, height);
-  }
-});
-
-function surface(texture, width, height) {
+// A texture in its own size, as often as it takes. It starts at some point along the wall.
+function surface(texture, width, height, { start = 0, material = new MeshToonMaterial({ map: texture, gradientMap: tones }) } = {}) {
   const geometry = new PlaneGeometry(width, height);
   const { uv } = geometry.attributes;
   const { image } = texture;
   const [across, along] = [width * TEXELS / image.width, height * TEXELS / image.height];
-  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * across, uv.getY(i) * along);
-  const retval = new Mesh(geometry, new MeshToonMaterial({ map: texture, gradientMap: tones }));
+  for (let i = 0; i < uv.count; i += 1) uv.setXY(i, start * TEXELS / image.width + uv.getX(i) * across, uv.getY(i) * along);
+  const retval = new Mesh(geometry, material);
   retval.receiveShadow = true;
   return retval;
 }
-
-const sunTexture = pixelTexture(26, 22, (context, width, height) => {
-  context.fillStyle = 'rgba(255, 255, 255, 0.42)';
-  for (let i = 0; i < 6; i += 1) context.fillRect((i % 3) * 9, Math.floor(i / 3) * 12, 8, 10);
-});
 
 // A picture that shines by itself.
 function picture(texture, width, height, [x, y, z]) {
@@ -137,7 +82,7 @@ function plant(x, z, size, pot, roll, isTall = false) {
     const lean = ((isTall ? 1.25 - share * 0.95 : 1 - share * 0.9) + roll() * 0.2) * (1 - Math.max(0, Math.cos(around)) * 0.6);
     const length = (isTall ? 0.42 - share * 0.12 : 0.5 + share * 0.16) * size;
     retval.push(part(
-      new SphereGeometry(0.5, 7, 6).translate(0, 0.5, 0), pick(LEAVES, roll), [x, rim + lift, z], [lean, around, 0, 'YXZ'],
+      new SphereGeometry(0.5, 7, 6).translate(0, 0.5, 0), pick(style.leaves, roll), [x, rim + lift, z], [lean, around, 0, 'YXZ'],
       [(isTall ? 0.17 : 0.13) * size, length, 0.04],
     ));
   }
@@ -146,61 +91,9 @@ function plant(x, z, size, pot, roll, isTall = false) {
 }
 
 const timber = (size, position, turn) => {
-  const retval = box(TIMBER, size, position, { radius: 0.02, turn });
+  const retval = box(style.timber, size, position, { radius: 0.02, turn });
   return retval;
 };
-
-const rackTexture = pixelTexture(38, 84, (context, width, height) => {
-  context.fillStyle = '#393840';
-  context.fillRect(0, 0, width, height);
-  for (let unit = 0; unit < 9; unit += 1) {
-    const y = 3 + unit * 7;
-    context.fillStyle = '#0a0b18';
-    context.fillRect(2, y, 34, 6);
-    context.fillStyle = '#292d32';
-    context.fillRect(3, y, 32, 5);
-    context.fillStyle = '#7fe06a';
-    for (let i = 0; i < 5; i += 1) context.fillRect(5 + i * 2, y + 1, 1, 3);
-    context.fillStyle = '#d8434a';
-    context.fillRect(16, y + 2, 2, 1);
-    context.fillStyle = '#4e5358';
-    for (let i = 0; i < 4; i += 1) context.fillRect(20 + i * 2, y + 1, 1, 3);
-    context.fillStyle = '#8bf07a';
-    context.fillRect(30, y + 1, 1, 1);
-    context.fillRect(30, y + 3, 1, 1);
-    context.fillStyle = '#e0505a';
-    context.fillRect(32, y + 1, 1, 1);
-    context.fillRect(32, y + 3, 1, 1);
-  }
-  context.fillStyle = '#0a0b18';
-  context.fillRect(2, 67, 34, 14);
-  context.fillStyle = '#4e5358';
-  for (let i = 0; i < 15; i += 1) context.fillRect(4 + i * 2, 72, 1, 7);
-});
-
-const boardTexture = pixelTexture(48, 28, (context, width, height) => {
-  const lines = [
-    [10, 7, 1, 3], [6, 9, 9, 1], [6, 9, 1, 2], [14, 9, 1, 2], [18, 13, 3, 1], [27, 7, 1, 3], [34, 13, 3, 1],
-    [14, 16, 1, 3], [24, 17, 1, 2], [31, 17, 1, 2], [41, 16, 1, 3],
-  ];
-  const notes = [
-    [7, 4, 7, 3, '#7fb0ea'], [3, 11, 6, 5, '#d8605a'], [12, 11, 6, 5, '#6f7284'], [21, 10, 13, 7, '#6f7284'],
-    [22, 2, 11, 5, '#6f7284'], [37, 5, 9, 11, '#e0a83c'], [9, 19, 9, 6, '#6f7284'], [21, 19, 6, 7, '#e0a83c'],
-    [29, 19, 5, 5, '#4a9a6a'], [37, 19, 7, 6, '#6f7284'],
-  ];
-  context.fillStyle = '#f0f1f2';
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = '#4a4d62';
-  for (const line of lines) context.fillRect(...line);
-  for (const [x, y, w, h, color] of notes) {
-    context.fillStyle = color;
-    context.fillRect(x, y, w, h);
-    context.fillStyle = '#ffffff';
-    if (h > 3) context.fillRect(x + 1, y + 1, w - 2, h - 2);
-    context.fillStyle = '#8a8da0';
-    for (let i = 2; i < h - 1; i += 2) context.fillRect(x + 2, y + i, w - 4, 1);
-  }
-});
 
 function furnish(parts, ...others) {
   const furniture = new Mesh(join(parts), solid);
@@ -221,40 +114,132 @@ function whiteboard() {
     ]),
     box('#8d90a0', [width + 0.16, 0.05, 0.1], [0, 0.7, 0.03], { radius: 0.01 }),
     box('#3a4468', [0.2, 0.05, 0.05], [-0.2, 0.75, 0.05]),
-  ], picture(boardTexture, width, height, [0, 1.32, 0.03]));
+  ], picture(style.board(), width, height, [0, 1.32, 0.03]));
   return retval;
 }
 
-function rack() {
-  const cabinet = box('#3f3d4b', [0.94, 1.96, 0.7], [0, 0.98, 0], { radius: 0.02 });
-  const retval = furnish([cabinet], picture(rackTexture, 0.8, 1.76, [0, 1, 0.352]));
+// The same plan, in the air over a projector.
+function hologram() {
+  const air = { transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide };
+  const plan = new Mesh(new PlaneGeometry(1.85, 1.08), new MeshBasicMaterial({ map: style.board(), ...air }));
+  plan.position.set(0, 1.5, 0);
+  const beam = new Mesh(new ConeGeometry(0.9, 0.75, 4, 1, true), new MeshBasicMaterial({ color: style.light, opacity: 0.12, ...air }));
+  beam.rotation.set(Math.PI, Math.PI / 4, 0);
+  beam.scale.z = 0.2;
+  beam.position.set(0, 0.6, 0);
+  const retval = furnish([
+    rod('#2b2548', [0.3, 0.36, 0.16], [0, 0.08, 0]),
+    rod(style.light, [0.24, 0.24, 0.02], [0, 0.17, 0]),
+  ], beam, plan);
   return retval;
 }
+
+function rack(x) {
+  const cabinet = box('#3f3d4b', [0.94, 1.96, 0.7], [0, 0.98, 0], { radius: 0.02 });
+  const retval = furnish([cabinet], picture(style.rack(), 0.8, 1.76, [0, 1, 0.352]));
+  retval.position.set(x, 0, 0.5);
+  return retval;
+}
+
+function cabinet(x) {
+  const retval = [
+    box('#8f9dad', [0.5, 1.36, 0.55], [x, 0.68, 0.36], { radius: 0.01 }),
+    ...[0, 1, 2, 3].flatMap((drawer) => [
+      box('#a9b6c4', [0.44, 0.29, 0.02], [x, 0.2 + drawer * 0.33, 0.64], { radius: 0.005 }),
+      box('#56657a', [0.16, 0.03, 0.02], [x, 0.26 + drawer * 0.33, 0.655], { radius: 0.005 }),
+    ]),
+  ];
+  return retval;
+}
+
+function waterCooler(x) {
+  const retval = [
+    box('#eef2f5', [0.36, 1, 0.36], [x, 0.5, 0.36], { radius: 0.02 }),
+    box('#8796a6', [0.24, 0.2, 0.02], [x, 0.78, 0.54], { radius: 0.005 }),
+    box('#d8605a', [0.05, 0.05, 0.03], [x - 0.06, 0.82, 0.555]),
+    box('#4a8fd8', [0.05, 0.05, 0.03], [x + 0.06, 0.82, 0.555]),
+    rod('#8cc6ec', [0.15, 0.15, 0.34], [x, 1.24, 0.36]),
+    rod('#b5def5', [0.06, 0.15, 0.08], [x, 1.04, 0.36]),
+  ];
+  return retval;
+}
+
+function sideboard(x, width) {
+  const doors = Math.round(width / 0.5);
+  const books = ['#c8a06a', '#7d93a8', '#e8973a', '#5f6874', '#b9bec6'];
+  const retval = [
+    box('#efefec', [width, 0.52, 0.42], [x, 0.4, 0.34], { radius: 0.01 }),
+    box('#d9bd94', [width + 0.06, 0.05, 0.46], [x, 0.68, 0.34], { radius: 0.01 }),
+    ...SIDES.map((side) => box('#d9bd94', [0.05, 0.16, 0.36], [x + side * (width / 2 - 0.12), 0.08, 0.34])),
+    ...Array.from({ length: doors }, (_, i) => box('#fafaf8', [width / doors - 0.05, 0.44, 0.02], [x + ((i + 0.5) / doors - 0.5) * width, 0.4, 0.555], { radius: 0.005 })),
+    ...books.map((color, i) => box(color, [0.05, 0.24 + (i % 3) * 0.03, 0.18], [x - width / 2 + 0.15 + i * 0.06, 0.83 + (i % 3) * 0.015, 0.34], { radius: 0.004 })),
+    rod('#ffffff', [0.06, 0.09, 0.2], [x + width / 2 - 0.25, 0.8, 0.34]),
+    ...[-0.4, 0, 0.45].map((lean) => rod(style.leaves[1], [0.02, 0.012, 0.34], [x + width / 2 - 0.25 - lean * 0.15, 1.04, 0.34], [0, 0, lean])),
+  ];
+  return retval;
+}
+
+// A window in the wall at the back, as wide as the space between two posts allows.
+function backWindow([left, right]) {
+  const [width, height, x, y] = [right - left - 0.8, 1.9, (left + right) / 2, 2.1];
+  const count = Math.max(1, Math.round(width / 1.1));
+  const map = style.window.view();
+  const view = surface(map, width, height, { start: left, material: new MeshBasicMaterial({ map }) });
+  view.position.set(x, y, 0.02);
+  const retval = {
+    parts: [
+      ...Array.from({ length: count + 1 }, (_, i) => timber([0.08, height + 0.08, 0.08], [x + (i / count - 0.5) * width, y, 0.05])),
+      ...SIDES.map((side) => timber([width + 0.16, 0.08, 0.1], [x, y + side * height / 2, 0.05])),
+    ],
+    view,
+  };
+  return retval;
+}
+
+// --- Lamps ---
+
+const cord = (x, drop) => {
+  const retval = rod(INK, [0.018, 0.018, drop], [x, WALL - drop / 2, 0.5]);
+  return retval;
+};
 
 // Bare bulbs on long cords.
 function bulbs(x, drops) {
-  const cords = drops.flatMap(([dx, drop]) => [
-    rod(INK, [0.018, 0.018, drop], [x + dx, WALL - drop / 2, 0.5]),
-    rod('#4a3f3c', [0.045, 0.05, 0.12], [x + dx, WALL - drop - 0.04, 0.5]),
-  ]);
-  const glass = drops.flatMap(([dx, drop]) => [
-    ball('#ffdf80', 0.1, [x + dx, WALL - drop - 0.2, 0.5], [1, 1.25, 1]),
-    ball('#fffbe0', 0.05, [x + dx, WALL - drop - 0.2, 0.58], [1, 1.5, 1]),
-  ]);
-  const glows = drops.flatMap(([dx, drop]) => [
-    halo('#ffb04a', 0.9, [x + dx, WALL - drop - 0.2, 0.62], 0.55),
-    halo('#ff8a3c', 2, [x + dx, WALL - drop - 0.2, 0.05], 0.3),
-  ]);
-  const retval = { cords, glass, glows };
+  const retval = {
+    parts: drops.flatMap(([dx, drop]) => [cord(x + dx, drop), rod('#4a3f3c', [0.045, 0.05, 0.12], [x + dx, WALL - drop - 0.04, 0.5])]),
+    lights: drops.flatMap(([dx, drop]) => [
+      ball('#ffdf80', 0.1, [x + dx, WALL - drop - 0.2, 0.5], [1, 1.25, 1]),
+      ball('#fffbe0', 0.05, [x + dx, WALL - drop - 0.2, 0.58], [1, 1.5, 1]),
+    ]),
+    others: drops.flatMap(([dx, drop]) => [
+      halo('#ffb04a', 0.9, [x + dx, WALL - drop - 0.2, 0.62], 0.55),
+      halo('#ff8a3c', 2, [x + dx, WALL - drop - 0.2, 0.05], 0.3),
+    ]),
+  };
+  return retval;
+}
+
+// Light in a long box, on two cords.
+function bar(x, drop, size, color, glow) {
+  const retval = {
+    parts: SIDES.map((side) => cord(x + side * size[0] * 0.4, drop)),
+    lights: [box(color, size, [x, WALL - drop, 0.5])],
+    others: SIDES.map((side) => halo(glow, 2.4, [x + side * size[0] * 0.3, WALL - drop, 0.1], 0.35)),
+  };
+  return retval;
+}
+
+function globes(x, drops) {
+  const retval = {
+    parts: drops.map(([dx, drop]) => cord(x + dx, drop)),
+    lights: drops.map(([dx, drop]) => ball('#ffffff', 0.16, [x + dx, WALL - drop - 0.14, 0.5])),
+  };
   return retval;
 }
 
 // --- Desks ---
 
 const TOP = 0.54;
-const WOOD = { top: '#ad6745', edge: '#8a4c36', front: '#683528', panel: '#7b4232', handle: '#b9805a' };
-const STEEL = { top: '#77706e', edge: '#4c4a54', front: '#3f3d4b', panel: '#55535f', handle: '#9a9cab' };
-const MAHOGANY = { top: '#9e543f', edge: '#6d3329', front: '#5e322d', panel: '#4c2221', handle: '#723e38' };
 
 // The place of a part of something on the desk that is turned: dx to its right, y above the desk and dz to its front.
 function onDesk([x, z, yaw], dx, y, dz) {
@@ -405,12 +390,12 @@ const THINGS = {
 export function buildDesk(seed) {
   const kind = lookOf(seed).desk;
   const isBoss = kind === 'boss';
-  const { top, edge, front, panel, handle } = { boss: MAHOGANY, watch: STEEL }[kind] ?? WOOD;
+  const { top, edge, front, panel, handle, chair } = style.desks[kind] ?? style.desks.other;
   const width = isBoss ? 1.9 : 1.44;
   const pillar = isBoss ? 0.46 : 0.38;
   const away = width / 2 - pillar / 2 - 0.03;
-  const chair = { boss: '#3a3d4e', watch: '#383a46' }[kind] ?? '#71415b';
   const { parts, lights } = THINGS[kind]();
+  if (style.neon) lights.push(box(pick(style.neon, dice(seed)), [width - 0.04, 0.025, 0.012], [0, TOP - 0.03, 0.968]));
   parts.push(
     box(top, [width, 0.05, 0.74], [0, TOP - 0.025, 0.58], { radius: 0.012 }),
     box(edge, [width, 0.05, 0.02], [0, TOP - 0.03, 0.955], { radius: 0.004 }),
@@ -441,8 +426,8 @@ export function buildDesk(seed) {
   }
   const lamp = new Group();
   if (lights.length) lamp.add(new Mesh(join(lights), shining));
-  const spill = pool('#ffb45e', 3, [0, 0.014, 0.6], 0.3);
-  const shade = new MeshBasicMaterial({ color: '#2a0d0a', transparent: true, opacity: 0.4, depthWrite: false });
+  const spill = pool(style.light, 3, [0, 0.014, 0.6], 0.3, style.blending);
+  const shade = new MeshBasicMaterial({ color: style.shade, transparent: true, opacity: 0.4, depthWrite: false });
   const patch = new Mesh(new PlaneGeometry(width + 0.16, 1.2), shade);
   patch.rotation.x = -Math.PI / 2;
   patch.position.set(0, 0.01, 0.5);
@@ -455,6 +440,91 @@ export function buildDesk(seed) {
   retval.userData = { lamp, spill, letter };
   return retval;
 }
+
+// --- What each style has beside your desk ---
+
+const middleOf = ([left, right]) => (left + right) / 2;
+
+// The board stands between two posts, which are close together in a small room.
+function placed(board, [, right]) {
+  board.scale.setScalar(Math.min(1, right / 2.4));
+  board.position.set(right - 1.35 * board.scale.x, 0, 0.55);
+  return board;
+}
+
+// Each gets the space on the left and on the right, from post to post. It gives groups of parts to join to one mesh, of
+// lights to join to another, and of others that are meshes already.
+const DECOR = {
+  cozy: (left, right) => {
+    const lamps = [
+      bulbs(middleOf(left), [[-0.7, 0.55], [-0.05, 1.05], [0.3, 0.45], [0.75, 0.6]]),
+      bulbs(middleOf(right), [[-0.6, 0.5], [0, 0.75], [0.6, 0.48]]),
+    ];
+    const braces = [[left[0], 1], [left[1], -1], [left[1], 1], [right[0], -1], [right[0], 1], [right[1], -1]].map(([x, side]) => (
+      timber([0.16, 0.85, 0.12], [x + side * 0.36, WALL - 0.5, 0.1], [0, 0, side * -0.8])
+    ));
+    const retval = [...lamps, { parts: braces, others: [placed(whiteboard(), left), rack(right[1] - 0.83)] }];
+    return retval;
+  },
+  cyberpunk: (left, right) => {
+    const [cyan, pink] = style.neon;
+    const width = right[1] + 0.12;
+    const night = backWindow(left);
+    const count = Math.round(width / 0.62);
+    const strips = Array.from({ length: count }, (_, i) => box(style.neon[i % 2], [width / count - 0.08, 0.05, 0.02], [(i + 0.5) * width / count, WALL - 0.2, 0.22]));
+    const edges = [...left, ...right].map((x, i) => box(style.neon[(i + 1) % 2], [0.04, 2.9, 0.02], [x, 1.7, 0.19]));
+    // From the post to the racks, with some slack.
+    const cables = [[3.2, 2.4, 0.7], [3, 2.1, 0.95]].map(([high, low, end]) => {
+      const reach = right[1] - end - right[0];
+      const points = [[0, high], [0.4, low], [0.8, low + 0.2], [1, 1.9]].map(([share, y]) => new Vector3(right[0] + share * reach, y, 0.16));
+      const cable = part(new TubeGeometry(new CatmullRomCurve3(points), 20, 0.03, 5), '#0b0818');
+      return cable;
+    });
+    const retval = [
+      bar(middleOf(left), 0.6, [1.2, 0.07, 0.07], '#ffd9ec', pink), bar(middleOf(right), 0.6, [1.2, 0.07, 0.07], '#dcfaff', cyan),
+      {
+        parts: [...night.parts, ...cables],
+        lights: [...strips, ...edges],
+        others: [
+          night.view, placed(hologram(), left), rack(right[1] - 0.83), ...(right[1] - right[0] > 2.6 ? [rack(right[1] - 1.8)] : []),
+          pool('#7a3ff0', 9, [left[1], 0.006, 5], 0.3), pool(cyan, 9, [right[1] - 1, 0.007, 7], 0.16),
+        ],
+      },
+    ];
+    return retval;
+  },
+  minimalist: (left, right) => {
+    const windows = [left, right].map(backWindow);
+    const retval = [
+      ...[left, right].map((bay) => globes(middleOf(bay), [[-0.45, 0.35], [0, 0.65], [0.4, 0.45]])),
+      {
+        parts: [...windows.flatMap(({ parts }) => parts), ...sideboard(middleOf(right) + 0.2, Math.min(1.6, right[1] - right[0] - 0.7))],
+        others: windows.map(({ view }) => view),
+      },
+    ];
+    return retval;
+  },
+  corporate: (left, right) => {
+    const space = right[1] - right[0] - 0.4;
+    const count = Math.min(4, Math.floor((space - 0.45) / 0.54));
+    const posters = style.posters.slice(0, Math.floor(space / 0.9)).map((paint, i, { length }) => (
+      picture(paint(), 0.7, 0.9, [middleOf(right) + (i + 0.5 - length / 2) * 0.95, 2.25, 0.05])
+    ));
+    const retval = [
+      ...[left, right].map((bay) => bar(middleOf(bay), 0.4, [Math.min(1.8, bay[1] - bay[0] - 0.4), 0.08, 0.4], '#ffffff', '#ffffff')),
+      {
+        parts: [
+          box('#46628e', [right[1], 0.95, 0.03], [right[1] / 2, 0.475, 0.015], { radius: 0 }),
+          ...posters.map(({ position: { x, y } }) => box('#34496b', [0.78, 0.98, 0.04], [x, y, 0.025], { radius: 0.005 })),
+          ...Array.from({ length: count }, (_, i) => cabinet(right[1] - 0.45 - i * 0.54)).flat(),
+          ...waterCooler(right[1] - 0.45 - count * 0.54),
+        ],
+        others: [placed(whiteboard(), left), ...posters],
+      },
+    ];
+    return retval;
+  },
+};
 
 // --- The whole room ---
 
@@ -504,75 +574,64 @@ export function buildRoom(plan) {
   const roll = dice('pixel office');
   const retval = new Group();
 
-  const floor = surface(floorTexture, width, far);
+  const floor = surface(style.floor(), width, far);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(middle, 0, far / 2);
-  const back = surface(brickTexture, width, WALL);
+  const back = surface(style.wall(), width, WALL);
   back.position.set(middle, WALL / 2, 0);
-  const roof = surface(floorTexture, width + 4, 4);
-  roof.material.color.set('#656e99');
+  const roof = surface((style.ceiling ?? style.floor)(), width + 4, 4);
+  roof.material.color.set(style.roof);
   roof.position.set(middle, WALL + 2, 0.08);
 
   // The window on the left, and its light on the floor.
   const [windowWidth, windowHeight, windowZ] = [2.2, 2, 2.3];
-  const pane = new Mesh(new PlaneGeometry(windowWidth, windowHeight), new MeshBasicMaterial({ color: '#fbeec0' }));
+  const { color = '#ffffff', view } = style.window;
+  const pane = new Mesh(new PlaneGeometry(windowWidth, windowHeight), new MeshBasicMaterial({ color, map: view?.() ?? null }));
   pane.rotation.y = Math.PI / 2;
   pane.position.set(0.03, 1.8, windowZ);
-  const shine = new MeshBasicMaterial({ map: sunTexture, color: '#ffb860', transparent: true, depthWrite: false });
+  const shine = new MeshBasicMaterial({ map: panes(), color: style.sunlight, transparent: true, depthWrite: false });
   const sunlight = new Mesh(new PlaneGeometry(2.6, 2.2), shine);
   sunlight.rotation.x = -Math.PI / 2;
   sunlight.position.set(1.8, 0.008, 3);
 
-  const walls = new Mesh(join([[-0.06, '#c98f74'], [width + 0.06, '#9c6350']].flatMap(([x, color]) => [
-    box(color, [0.12, WALL, far], [x, WALL / 2, far / 2], { radius: 0.005 }),
+  const walls = new Mesh(join([-0.06, width + 0.06].flatMap((x, i) => [
+    box(style.sides[i], [0.12, WALL, far], [x, WALL / 2, far / 2], { radius: 0.005 }),
     timber([0.3, 0.24, far], [x, WALL + 0.05, far / 2]),
-    box('#5e2d22', [0.16, 0.18, far], [x, 0.09, far / 2], { radius: 0.01 }),
+    box(style.skirting, [0.16, 0.18, far], [x, 0.09, far / 2], { radius: 0.01 }),
   ])), solid);
 
   const posts = [0.12, middle - 2.15, middle + 2.15, width - 0.12];
+  const decor = DECOR[styleName](posts.slice(0, 2), posts.slice(2));
+  const plants = [
+    [middle - 1.7, 0.45, 1.3, 0, true], [middle + 1.7, 0.45, 1.2, 0, true], [middle - 2.55, 0.8, 0.95, 0], [middle + 2.6, 0.75, 1, 1],
+    // Small and close to the wall, because the guests of the first desk stand beside it.
+    [0.42, STRIP + 1.6, 1, 1, true],
+    [width - 0.55, STRIP + 1.1, 1.3, 0, true],
+    [middle - 1.9, depth + 0.3, 1.2, 0], [middle + 1.9, depth + 0.25, 1.3, 1],
+  ];
   const parts = [
     timber([width, 0.3, 0.22], [middle, WALL - 0.1, 0.1]),
-    box('#5e3029', [width, 0.16, 0.05], [middle, 0.08, 0.02], { radius: 0.01 }),
+    box(style.skirting, [width, 0.16, 0.05], [middle, 0.08, 0.02], { radius: 0.01 }),
     ...posts.map((x) => timber([0.26, WALL, 0.18], [x, WALL / 2, 0.09])),
-    ...[[0, 1], [1, -1], [1, 1], [2, -1], [2, 1], [3, -1]].map(([post, side]) => (
-      timber([0.16, 0.85, 0.12], [posts[post] + side * 0.36, WALL - 0.5, 0.1], [0, 0, side * -0.8])
-    )),
     ...[-1, -1 / 3, 1 / 3, 1].map((share) => (
       timber([0.08, windowHeight + 0.1, 0.1], [0.05, 1.8, windowZ + share * windowWidth / 2])
     )),
     ...[-1, 0, 1].map((share) => timber([0.08, 0.1, windowWidth + 0.1], [0.05, 1.8 + share * windowHeight / 2, windowZ])),
-    ...plant(middle - 1.7, 0.45, 1.3, '#944d3f', roll, true),
-    ...plant(middle + 1.7, 0.45, 1.2, '#944d3f', roll, true),
-    ...plant(middle - 2.55, 0.8, 0.95, '#944d3f', roll),
-    ...plant(middle + 2.6, 0.75, 1, '#7b748c', roll),
-    ...plant(0.55, STRIP + 1.4, 1.25, '#7b748c', roll, true),
-    ...plant(width - 0.55, STRIP + 1.1, 1.3, '#944d3f', roll, true),
-    ...plant(middle - 1.9, depth + 0.3, 1.2, '#944d3f', roll),
-    ...plant(middle + 1.9, depth + 0.25, 1.3, '#7b748c', roll),
-  ];
-
-  // The board stands between two posts, which are close together in a small room.
-  const board = whiteboard();
-  board.scale.setScalar(Math.min(1, posts[1] / 2.4));
-  board.position.set(posts[1] - 1.35 * board.scale.x, 0, 0.55);
-  const servers = rack();
-  servers.position.set(width - 0.95, 0, 0.5);
-  const lamps = [
-    bulbs((posts[0] + posts[1]) / 2, [[-0.7, 0.55], [-0.05, 1.05], [0.3, 0.45], [0.75, 0.6]]),
-    bulbs((posts[2] + posts[3]) / 2, [[-0.6, 0.5], [0, 0.75], [0.6, 0.48]]),
+    ...plants.filter(([, , , , isTall]) => isTall || !style.hasFewPlants)
+      .flatMap(([x, z, size, pot, isTall]) => plant(x, z, size, style.pots[pot], roll, isTall)),
+    ...decor.flatMap((group) => group.parts),
   ];
 
   const desk = buildDesk(YOU);
   desk.position.set(plan.you.x, 0, plan.you.z);
-  neon ??= buildNeon(SIGN);
+  neon ??= buildNeon(style.sign);
   neon.scale.setScalar(1.2);
   neon.position.set(middle, 2.98, 0.03);
   // None of these lamps goes up when the camera comes near.
   retval.userData.lamps = [];
   retval.add(
-    floor, back, roof, walls, pane, sunlight, board, servers, desk, neon,
-    furnish([...parts, ...lamps.flatMap(({ cords }) => cords)]),
-    new Mesh(join(lamps.flatMap(({ glass }) => glass)), shining), ...lamps.flatMap(({ glows }) => glows),
+    floor, back, roof, walls, pane, sunlight, desk, neon, furnish(parts),
+    new Mesh(join(decor.flatMap(({ lights = [] }) => lights)), shining), ...decor.flatMap(({ others = [] }) => others),
   );
   return retval;
 }

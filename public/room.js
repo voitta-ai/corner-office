@@ -170,9 +170,7 @@ function neonStrokes(lines) {
   return retval;
 }
 
-// Each line is a word, the colour of its light and that of its tubes.
-export function buildNeon(lines) {
-  const strokes = neonStrokes(lines);
+function neonGlow(strokes) {
   const size = { width: 44, height: 24 };
   const scale = 1024 / size.width;
   const glow = paintTexture(1024, Math.round(size.height * scale), (context) => {
@@ -193,11 +191,18 @@ export function buildNeon(lines) {
       context.restore();
     }
   });
-  const halos = new Mesh(
+  const retval = new Mesh(
     new PlaneGeometry(size.width * NEON.unit, size.height * NEON.unit),
     new MeshBasicMaterial({ map: glow, transparent: true, blending: AdditiveBlending, depthWrite: false, toneMapped: false }),
   );
-  halos.position.set(0, (5 - size.height / 2) * NEON.unit, 0.012);
+  retval.position.set(0, (5 - size.height / 2) * NEON.unit, 0.012);
+  return retval;
+}
+
+// Each line is a word, the colour of its light and that of its tubes. Without light, they are thick letters on the wall.
+export function buildNeon(lines) {
+  const strokes = neonStrokes(lines);
+  const isLit = strokes.every(({ color }) => color);
   const ruler = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   const tubes = strokes.map(({ d, core, left, top }) => {
     ruler.setAttribute('d', d);
@@ -208,13 +213,14 @@ export function buildNeon(lines) {
       const point = new Vector3((left + x) * NEON.unit, -(top + y) * NEON.unit, 0.06);
       return point;
     });
-    const tube = part(new TubeGeometry(new CatmullRomCurve3(points), count * 2, 0.018, 6), core);
+    const tube = part(new TubeGeometry(new CatmullRomCurve3(points), count * 2, isLit ? 0.018 : 0.05, 6), core);
     return tube;
   });
   const retval = new Group();
   // Light gets no line of ink around it in the pixel look, so its depth is not written.
   const light = isPixelArt ? new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }) : shining;
-  retval.add(halos, new Mesh(join(tubes), light));
+  if (isLit) retval.add(neonGlow(strokes));
+  retval.add(new Mesh(join(tubes), isLit ? light : solid));
   return retval;
 }
 

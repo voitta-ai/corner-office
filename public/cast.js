@@ -1,4 +1,4 @@
-// The people of the pixel office: the seven in the picture of wickedapp/openclaw-office, built anew in code. Its licence is
+// The people of the pixel office: the seven in the picture of wickedapp/openclaw-office, built anew in code. Its license is
 // at the top of pixels.js. Each has a face, an outfit and a kind of desk.
 import { CapsuleGeometry, Color, ConeGeometry, TorusGeometry } from './three.module.js';
 import { YOU } from './chains.js';

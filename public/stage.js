@@ -9,6 +9,7 @@ import { discard, halo, solid } from './room.js';
 import {
   addRobot, addVisitor, CELL, figures, getPlan, isPointedAt, lookAt, onBeat, pin, reducedMotion, removeFigure, world,
 } from './scene.js';
+import { style } from './styles.js';
 
 const SPEED = 2.4;
 const MAX_WORDS = 170;
@@ -16,7 +17,7 @@ const MAX_WORDS = 170;
 const MAX_WALKED = 12;
 const ROBOT_SPOTS = [[0.66, 0.46, 0.5], [0.74, 0.7, -0.12], [-0.66, 0.62, 0.72], [-0.74, 0.8, -0.1], [0.36, 0.95, 0.95], [-0.3, 1, 0.95]];
 const GUEST_SPOTS = [0.12, 0.7, -0.45];
-const COLORS = { prompt: '#f0b03c', reply: '#58c47c', peer: '#6f95f2', helper: '#c58bf0' };
+const COLORS = style?.routes ?? { prompt: '#f0b03c', reply: '#58c47c', peer: '#6f95f2', helper: '#c58bf0' };
 
 export function kindOf({ from, to }) {
   let retval = 'peer';

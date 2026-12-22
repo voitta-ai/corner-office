@@ -1,7 +1,7 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
 // Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
-import { isPixelArt } from './look.js';
+import { styleName } from './look.js';
 import { deskAt, leaveOut, loadDay, newClock } from './review.js';
 import { openScene, seatDesks } from './scene.js';
 import {
@@ -773,7 +773,7 @@ try {
 if (address.has('day')) startReview(address.get('day'), true);
 else listen();
 
-lookField.value = isPixelArt ? 'pixels' : 'loft';
+lookField.value = styleName ?? 'loft';
 lookField.addEventListener('change', () => {
   localStorage.setItem('look', lookField.value);
   location.reload();
