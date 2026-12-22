@@ -31,6 +31,7 @@ const nameForm = document.getElementById('name');
 const sayForm = document.getElementById('say');
 const [nameField] = nameForm.elements;
 const [sayField, sendButton] = sayForm.elements;
+const elsewhere = document.getElementById('elsewhere');
 const asksList = document.getElementById('asks');
 const reviewButton = document.getElementById('to-review');
 const liveButton = document.getElementById('to-live');
@@ -467,6 +468,11 @@ function renderForms(desk) {
   if (isLive) {
     sayField.placeholder = `Write to ${desk.name}${canBeYou(desk) ? ' as you' : ''}`;
     if (sayField.value !== desk.draft) sayField.value = desk.draft;
+    // It waits for something that did not get here: it has no mod, or the mod leaves that to the terminal, as with a plan.
+    // Right after you answer here it still counts as waiting, but what it asked did get here.
+    if (desk.asks.length) desk.askedSince = desk.since;
+    elsewhere.hidden = desk.status !== 'waiting' || desk.askedSince === desk.since;
+    elsewhere.querySelector('span').hidden = desk.bridge === 'mod';
   }
   renderAsks(isLive ? desk : undefined);
 }
