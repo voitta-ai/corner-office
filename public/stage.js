@@ -335,13 +335,13 @@ export function resetStage() {
   sendHome();
 }
 
-// Shows messages as they come in.
-export function perform(steps, names) {
+// Shows messages as they come in. With youWalk, you go to see those you write to or answer. Without it, a letter does.
+export function perform(steps, names, youWalk = false) {
   if (replay || document.hidden) return;
-  steps.forEach((step, i) => performStep(step, i * 0.25, names));
+  steps.forEach((step, i) => performStep(step, i * 0.25, names, youWalk));
 }
 
-async function performStep(step, delay, names) {
+async function performStep(step, delay, names, youWalk) {
   callHelper(step, names);
   const robots = [step.from, step.to].map((id) => figures.get(id)).filter((figure) => figure?.kind === 'robot');
   robots.forEach((robot) => { robot.cues += 1; });
@@ -352,8 +352,8 @@ async function performStep(step, delay, names) {
   } else {
     // Nobody leaves a visitor alone, goes to see someone who is out, or stands in line behind three others.
     const canMeet = listener && !listener.isActing && !guestsOf(speaker).length && guestsOf(listener).length < GUEST_SPOTS.length;
-    // What you do on this page is not read yet when it gets here. What you type in a terminal is.
-    const isInPerson = speaker.kind === 'you' && !step.readAt;
+    // What you write on this page is not read yet when it gets here. What you type in a terminal is.
+    const isInPerson = youWalk && speaker.kind === 'you' && (!step.readAt || step.entry?.isAnswer);
     speaker.isActing = true;
     if (canMeet && (speaker.kind === 'desk' || isInPerson) && listener.kind === 'desk') meetings.set(step, [step.from, step.to]);
     aim();

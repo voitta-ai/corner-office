@@ -1,7 +1,7 @@
 // The page: it takes the events of the server, seats the sessions, has the stage act out what is said, and fills the panel.
 // Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
-import { styleName } from './look.js';
+import { kept, styleName } from './look.js';
 import { deskAt, leaveOut, loadDay, newClock } from './review.js';
 import { openScene, seatDesks } from './scene.js';
 import {
@@ -45,6 +45,7 @@ const leaveOutField = document.getElementById('leave-out');
 const leaveOutList = leaveOutField.querySelector('ul');
 const showDayButton = document.getElementById('show-day');
 const lookField = document.getElementById('look');
+const walkField = document.getElementById('walk');
 
 const desks = new Map();
 const closed = new Map();
@@ -393,11 +394,6 @@ function renderHeader(desk, chain) {
   setText(subtitle, text);
 }
 
-// You go to a desk to give your answer. No transcript tells of it, so no step does either.
-function answerInPerson(pid, text) {
-  if (!isFlat) perform([{ from: YOU, to: deskId(pid), text }], talk.names);
-}
-
 function newAsk(pid, { requestId, tool, description, preview }) {
   const buttons = ['Allow', 'Deny'].map((label) => element('button', '', label));
   const retval = element('li', 'ask', element('strong', '', `${toolName(tool)}: ${description}`), element('pre', '', preview),
@@ -409,7 +405,8 @@ function newAsk(pid, { requestId, tool, description, preview }) {
       for (const each of buttons) each.disabled = true;
       asked.problem = await post('/verdict', { pid, requestId, behavior: button.textContent.toLowerCase() });
       for (const each of buttons) each.disabled = false;
-      if (!asked.problem) answerInPerson(pid, button.textContent);
+      // No transcript tells of a verdict, so it is acted out from here.
+      if (!asked.problem && !isFlat) perform([{ from: YOU, to: deskId(pid), text: button.textContent }], talk.names, walkField.checked);
       renderPanel();
     });
   }
@@ -431,7 +428,6 @@ function newQuestions(pid, { requestId, questions }) {
     button.disabled = true;
     asked.problem = await post('/verdict', { pid, requestId, answers });
     button.disabled = false;
-    if (!asked.problem) answerInPerson(pid, answers.flat().join(', '));
     renderPanel();
   });
   const retval = element('li', 'ask', form, element('span', 'hint', 'Answer it in its terminal, or sign in to answer it here.'));
@@ -594,7 +590,7 @@ function applyUpdate({ desks: state, entries }) {
   }
   const fresh = relink();
   // Before the floor is brought up to date: a robot that still has something to report must not leave.
-  if (!isFlat) perform(fresh, talk.names);
+  if (!isFlat) perform(fresh, talk.names, walkField.checked);
   render();
 }
 
@@ -630,6 +626,8 @@ function renderPlayer() {
   reviewButton.hidden = Boolean(review);
   liveButton.hidden = !review;
   dayField.hidden = !review;
+  // In a day gone by you can only watch, and without WebGL nobody walks.
+  walkField.parentElement.hidden = Boolean(review) || isFlat;
   player.hidden = !review?.clock;
   if (!review?.clock) return;
   setText(pauseButton, review.clock.isPlaying ? 'Pause' : 'Play');
@@ -770,6 +768,8 @@ try {
   lookField.hidden = true;
 }
 
+walkField.checked = kept('walk') === 'yes';
+renderPlayer();
 if (address.has('day')) startReview(address.get('day'), true);
 else listen();
 
@@ -778,6 +778,7 @@ lookField.addEventListener('change', () => {
   localStorage.setItem('look', lookField.value);
   location.reload();
 });
+walkField.addEventListener('change', () => localStorage.setItem('walk', walkField.checked ? 'yes' : 'no'));
 
 tabs.addEventListener('click', ({ target }) => {
   if (target.dataset.view) show({ name: target.dataset.view });
