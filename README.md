@@ -22,6 +22,7 @@ and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
 ## Contents
 
 - [What you see](#what-you-see)
+- [Two looks](#two-looks)
 - [Chains](#chains)
 - [Writing to a session](#writing-to-a-session)
 - [Writing as you, and answering for you](#writing-as-you-and-answering-for-you)
@@ -48,6 +49,17 @@ and `CLAUDE_CONFIG_DIR` if your Claude config is not in `~/.claude`.
 | A letter flies | Your prompt, the answer to it, or a message while one of the two is already in a conversation |
 | A letter lies on a desk | A message that its session has not read yet |
 | A robot works at a desk | A subagent. It hears its task, reports, and leaves. |
+
+## Two looks
+
+The office has a second look, pixel art. Choose it in the list at the right of the bar under the floor. Your browser
+remembers it, and until you choose, you see the loft. Everything works the same in both.
+
+![The pixel art office with ten sessions: brick walls, a neon sign, plants, and people at two rows of desks](docs/pixels.png)
+
+It follows the picture of the office in the README of
+[openclaw-office](https://github.com/wickedapp/openclaw-office). The people are its seven characters, and the one with
+the horns is you. There are often more sessions than characters, so some have the face of one and the clothes of another.
 
 ## Chains
 
@@ -191,7 +203,9 @@ not run the office on a machine that you share.
 
 ## Prior art
 
-- [wickedapp/openclaw-office](https://github.com/wickedapp/openclaw-office) (MIT): the idea. No code or art taken.
+- [wickedapp/openclaw-office](https://github.com/wickedapp/openclaw-office) (MIT): the idea, and the room and the
+  characters of the pixel art look. They are built anew in code after its picture. None of its files are used. Its
+  license is at the top of [public/pixels.js](public/pixels.js).
 - [three.js](https://github.com/mrdoob/three.js) (MIT): used, it draws the room.
 - [pixel-agents-hq/pixel-agents](https://github.com/pixel-agents-hq/pixel-agents) (MIT): the closest existing tool. Not
   used: it installs hooks, and it launches agents, where this joins the sessions that you already run.
