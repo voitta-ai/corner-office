@@ -1,15 +1,23 @@
 // The stage for the office: camera, light, who stands where, and the labels that follow them. stage.js makes them act.
 import {
-  BackSide, DirectionalLight, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera,
-  PMREMGenerator, BoxGeometry, Scene, Vector3, WebGLRenderer,
+  AmbientLight, BackSide, BasicShadowMap, Color, DirectionalLight, HemisphereLight, Mesh, MeshBasicMaterial,
+  NeutralToneMapping, NoToneMapping, PerspectiveCamera, PMREMGenerator, BoxGeometry, Scene, Vector3, WebGLRenderer,
 } from './three.module.js';
 import { YOU } from './chains.js';
+import { isPixelArt } from './look.js';
 import { buildPerson, buildRobot } from './people.js';
-import { buildDesk, buildRoom, CELL, discard, planRoom } from './room.js';
+import * as pixels from './pixels.js';
+import * as loft from './room.js';
+
+const { CELL, discard } = loft;
+const { buildDesk, buildRoom, planRoom } = isPixelArt ? pixels : loft;
 
 const FOV = 22;
-const OVERVIEW = { azimuth: 0.6, elevation: 0.62 };
-const CLOSE_UP = { azimuth: 0.48, elevation: 0.45 };
+const OVERVIEW = isPixelArt ? pixels.OVERVIEW : { azimuth: 0.6, elevation: 0.62 };
+const CLOSE_UP = isPixelArt ? { azimuth: 0, elevation: 0.42 } : { azimuth: 0.48, elevation: 0.45 };
+const SUN = isPixelArt
+  ? { color: '#fff1dc', strength: 1.5, from: [-0.45, 1.3, 0.65] }
+  : { color: '#ffdcb8', strength: 2.2, from: [0.75, 1.25, 0.5] };
 const GLOW = { typing: ['#ffb45e', 0.2], waving: ['#ff4330', 0.95], coffee: ['#ffb45e', 0.06], asleep: ['#7d8cff', 0.1] };
 
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -21,6 +29,7 @@ const view = { ...OVERVIEW, eye: new Vector3() };
 const beats = new Map();
 const pins = new Map();
 let renderer;
+let draw;
 let sun;
 let floor;
 let plan;
@@ -44,7 +53,9 @@ export function project(x, y, z) {
 
 function placeLabels() {
   // Whoever is on their feet can stand in front of desks further back. The labels there must not cover that face.
-  const faces = [...figures.values()].filter(({ isSitting, kind }) => !isSitting && kind !== 'robot').map(({ at }) => project(at.x, 1.25, at.z));
+  // In the pixel office the desks stand right behind each other, so that goes for whoever you look at too.
+  const isInFront = ({ id, isSitting, kind }) => kind !== 'robot' && (!isSitting || (isPixelArt && focus.includes(id)));
+  const faces = [...figures.values()].filter(isInFront).map(({ at }) => project(at.x, 1.25, at.z));
   for (const { at, rig, seat, button, bubble, speech, label, isSitting, kind, host } of figures.values()) {
     const { x, y } = project(at.x, (at.y ?? 0) + (isSitting ? rig.sittingHeight : rig.height) + 0.08, at.z);
     if (button) {
@@ -129,13 +140,13 @@ function pointsToShow() {
       return corners;
     });
   } else {
-    const { width, height, aisles } = plan;
+    const { width, height, aisles, corners } = plan;
     const seats = [...figures.values()].flatMap(({ seat }) => seat ?? []);
     const front = Math.max(aisles[0] + 2, ...seats.map(({ z }) => z + 1.6));
-    retval = [
+    retval = (corners ?? [
       [0, height + 0.1, 0], [width - 1, height, 0], [0, height, front - 1], [0, 0, front], [width, 0, aisles[0]],
       ...seats.flatMap(({ x, z }) => [-1, 1].map((side) => [x + side, 0, z + 1.6])),
-    ].map((corner) => new Vector3(...corner));
+    ]).map((corner) => new Vector3(...corner));
   }
   return retval;
 }
@@ -218,8 +229,9 @@ export function getPlan() {
 }
 
 function layOut(count) {
-  const next = planRoom(count);
-  if (plan?.columns === next.columns && plan.rows === next.rows) return;
+  // The pixel office has the shape of the window, in steps, so that not every pixel of a resize builds it anew.
+  const next = planRoom(count, Math.round(size.width / size.height * 8) / 8);
+  if (plan?.columns === next.columns && plan.rows === next.rows && plan.width === next.width) return;
   if (room) discard(room);
   plan = next;
   room = buildRoom(plan);
@@ -227,12 +239,15 @@ function layOut(count) {
   // The shadows reach as far as the room does.
   const reach = Math.hypot(plan.width, plan.depth) / 2 + 1;
   sun.target.position.set(plan.width / 2, 0, plan.depth / 2);
-  sun.position.copy(sun.target.position).add(new Vector3(0.75, 1.25, 0.5).multiplyScalar(reach));
+  sun.position.copy(sun.target.position).add(new Vector3(...SUN.from).multiplyScalar(reach));
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 3 });
   sun.shadow.camera.updateProjectionMatrix();
   const { x, z, yaw } = plan.you;
   const home = { x, z, yaw, isSeat: true };
   if (!figures.has(YOU)) addFigure(YOU, { rig: buildPerson(YOU), home, rest: 'coffee', name: 'You', kind: 'you' });
+  const you = figures.get(YOU);
+  Object.assign(you.home, { x, z });
+  if (you.isSitting) Object.assign(you.at, { x, z });
   for (const { id, seat, desk, home: place, at, isSitting } of figures.values()) {
     if (!desk) continue;
     Object.assign(seat, plan.seats[seat.index]);
@@ -328,12 +343,12 @@ function tick(now) {
     placeLabels();
     isStale = false;
   }
-  renderer.render(world, camera);
+  draw(world, camera);
 }
 
 function light() {
-  world.add(new HemisphereLight('#a9a6ff', '#5a3d3a', 0.95));
-  sun = new DirectionalLight('#ffdcb8', 2.2);
+  world.add(isPixelArt ? new AmbientLight('#ffe9e0', 1.75) : new HemisphereLight('#a9a6ff', '#5a3d3a', 0.95));
+  sun = new DirectionalLight(SUN.color, SUN.strength);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 4;
@@ -362,23 +377,31 @@ function reflect() {
   generator.dispose();
 }
 
-// Throws if the browser has no WebGL.
-export function openScene(canvas, container) {
+// Throws if the browser has no WebGL. Calls onReshape when the desks have to be seated anew, for a window of another shape.
+export function openScene(canvas, container, onReshape) {
   floor = container;
   light();
-  renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.toneMapping = NeutralToneMapping;
+  renderer = new WebGLRenderer({ canvas, antialias: !isPixelArt, alpha: true });
+  renderer.toneMapping = isPixelArt ? NoToneMapping : NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
-  reflect();
+  if (isPixelArt) {
+    renderer.shadowMap.type = BasicShadowMap;
+    world.background = new Color('#2a1716');
+    draw = pixels.newPixelPass(renderer);
+  } else {
+    reflect();
+    draw = (...args) => renderer.render(...args);
+  }
   new ResizeObserver(() => {
     size = { width: floor.clientWidth, height: floor.clientHeight };
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(isPixelArt ? 1 / Math.max(2, Math.round(size.height / 400)) : Math.min(devicePixelRatio, 2));
     renderer.setSize(size.width, size.height, false);
     camera.aspect = size.width / size.height;
     camera.updateProjectionMatrix();
     isCut = true;
+    if (plan && isPixelArt) onReshape();
   }).observe(floor);
   floor.addEventListener('pointermove', () => { lastPointed = performance.now(); });
   requestAnimationFrame(tick);

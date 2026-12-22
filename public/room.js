@@ -1,11 +1,12 @@
 // The loft: brick walls, windows on a city at dusk, a neon sign, your glass office in the corner, and the furniture.
 // The far corner is at 0, 0. The back wall runs along x, the left wall along z, and the open sides face the camera.
 import {
-  AdditiveBlending, BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Group, Line, LineBasicMaterial, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, NormalBlending, PlaneGeometry, PointLight, Sprite, SpriteMaterial,
-  TorusGeometry, TubeGeometry, Vector3,
+  AdditiveBlending, BufferGeometry, CatmullRomCurve3, DataTexture, Float32BufferAttribute, Group, Line,
+  LineBasicMaterial, Mesh, MeshBasicMaterial, MeshStandardMaterial, MeshToonMaterial, NormalBlending, PlaneGeometry,
+  PointLight, RedFormat, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3,
 } from './three.module.js';
 import { ball, box, dice, glowTexture, join, paintTexture, part, pick, rod } from './kit.js';
+import { isPixelArt } from './look.js';
 
 export const CELL = { x: 2.1, z: 2.35 };
 const WALL = 3;
@@ -21,8 +22,13 @@ const LEAVES = ['#3f7d4a', '#4f9158', '#356b45', '#5da367'];
 const BOOKS = ['#c8553d', '#2f7f86', '#e0a030', '#5b6fb5', '#8a4f7d', '#4f8a5b', '#e8dcc4', '#394058'];
 const CHAIRS = ['#3d5a80', '#8a4f7d', '#2f7f86', '#b5563f', '#4a4e69', '#58754f'];
 
-export const solid = new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
-const shining = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+// The steps from shade to light in the pixel look.
+export const tones = new DataTexture(new Uint8Array([90, 90, 90, 190, 255, 255]), 6, 1, RedFormat);
+tones.needsUpdate = true;
+export const solid = isPixelArt
+  ? new MeshToonMaterial({ vertexColors: true, gradientMap: tones })
+  : new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
+export const shining = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 const glass = new MeshStandardMaterial({ color: '#cfe6f2', transparent: true, opacity: 0.13, roughness: 0.08, depthWrite: false });
 
 // --- Surfaces ---
@@ -140,7 +146,13 @@ const TUBES = {
   F: ['M3.6 0 H0 V6', 'M0 3 H3'],
   I: ['M0 6 V0'],
 };
-const NEON = { unit: 0.095, gap: 1.6, lines: [['CORNER', '#ff4f8f', '#ffd9e6'], ['OFFICE', '#ff9a3c', '#ffeccf']] };
+const NEON = {
+  unit: 0.095,
+  gap: 1.6,
+  lines: isPixelArt
+    ? [['CORNER', '#ff9a2e', '#ffeeb0'], ['OFFICE', '#22b8dc', '#ccfafd']]
+    : [['CORNER', '#ff4f8f', '#ffd9e6'], ['OFFICE', '#ff9a3c', '#ffeccf']],
+};
 
 function neonStrokes() {
   const retval = NEON.lines.flatMap(([word, color, core], line) => {
@@ -158,7 +170,7 @@ function neonStrokes() {
   return retval;
 }
 
-function buildNeon() {
+export function buildNeon() {
   const strokes = neonStrokes();
   const size = { width: 44, height: 24 };
   const scale = 1024 / size.width;
@@ -199,7 +211,9 @@ function buildNeon() {
     return tube;
   });
   const retval = new Group();
-  retval.add(halos, new Mesh(join(tubes), shining));
+  // Light gets no line of ink around it in the pixel look, so its depth is not written.
+  const light = isPixelArt ? new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }) : shining;
+  retval.add(halos, new Mesh(join(tubes), light));
   return retval;
 }
 
