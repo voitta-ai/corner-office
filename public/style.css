@@ -234,9 +234,11 @@ button {
 
 #subtitle { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
-#problem { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--waiting); overflow-wrap: anywhere; }
+#problem, #elsewhere { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--waiting); overflow-wrap: anywhere; }
 
 #problem:empty { display: none; }
+
+#elsewhere a { color: inherit; }
 
 #play { margin-top: 10px; }
 

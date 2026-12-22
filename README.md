@@ -85,9 +85,10 @@ it in its [inbox](https://code.claude.com/docs/en/cross-session-messaging), wher
 too, and it answers in its own conversation. Once you have signed in, a session that runs the mod or the channel of the
 office gets it as typed by you instead: see below.
 
-- It counts as a message from a teammate, not as typed by you. So it cannot approve a permission prompt or run a slash
-  command.
-- A session at work reads it between two steps. Until then it is marked "not read yet".
+- It counts as a message from a teammate, not as typed by you. So it cannot answer what Claude asks you, approve a
+  permission prompt, or run a slash command.
+- A session at work reads it between two steps. One that waits for you in its terminal reads it only after your answer
+  there, and the page says so. Until then it is marked "not read yet".
 - A session that skips permission prompts holds it, and asks in its own terminal whether to let it in.
 
 ## Writing as you, and answering for you
@@ -104,6 +105,14 @@ with it:
 
 ```bash
 claude --plugin-dir <the folder of the office>/mod
+```
+
+Or link it into the folder of your skills once, and every new session has it. In a session that is already open,
+`/reload-plugins` loads it. Do this from a clone: the copy that `npx` keeps can go away.
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s <the folder of the office>/mod ~/.claude/skills/corner-office
 ```
 
 **The channel**, in `channel/`, is an MCP server that is a [channel](https://code.claude.com/docs/en/channels). The
