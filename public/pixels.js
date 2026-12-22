@@ -39,6 +39,7 @@ const SIDES = [-1, 1];
 const INK = '#140b10';
 const TIMBER = '#773e2d';
 const LEAVES = ['#5f8a3c', '#4c7434', '#79a148', '#3f6230'];
+const SIGN = [['VOITTA', '#ff9a2e', '#ffeeb0'], ['-', '#22b8dc', '#ccfafd']];
 
 export const OVERVIEW = { azimuth: 0, elevation: 0.55 };
 
@@ -562,8 +563,9 @@ export function buildRoom(plan) {
 
   const desk = buildDesk(YOU);
   desk.position.set(plan.you.x, 0, plan.you.z);
-  neon ??= buildNeon();
-  neon.position.set(middle, 3.02, 0.03);
+  neon ??= buildNeon(SIGN);
+  neon.scale.setScalar(1.2);
+  neon.position.set(middle, 2.98, 0.03);
   // None of these lamps goes up when the camera comes near.
   retval.userData.lamps = [];
   retval.add(

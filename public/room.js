@@ -145,18 +145,18 @@ const TUBES = {
   E: ['M3.6 0 H0 V6 H3.6', 'M0 3 H3'],
   F: ['M3.6 0 H0 V6', 'M0 3 H3'],
   I: ['M0 6 V0'],
+  V: ['M0 0 L2 6 L4 0'],
+  T: ['M0 0 H4', 'M2 0 V6'],
+  A: ['M0 6 L2 0 L4 6', 'M0.8 3.9 H3.2'],
+  '-': ['M0 0 H28'],
 };
-const NEON = {
-  unit: 0.095,
-  gap: 1.6,
-  lines: isPixelArt
-    ? [['CORNER', '#ff9a2e', '#ffeeb0'], ['OFFICE', '#22b8dc', '#ccfafd']]
-    : [['CORNER', '#ff4f8f', '#ffd9e6'], ['OFFICE', '#ff9a3c', '#ffeccf']],
-};
+const WIDTHS = { I: 0, '-': 28 };
+const NEON = { unit: 0.095, gap: 1.6 };
+const SIGN = [['CORNER', '#ff4f8f', '#ffd9e6'], ['OFFICE', '#ff9a3c', '#ffeccf']];
 
-function neonStrokes() {
-  const retval = NEON.lines.flatMap(([word, color, core], line) => {
-    const widths = [...word].map((letter) => (letter === 'I' ? 0 : 4));
+function neonStrokes(lines) {
+  const retval = lines.flatMap(([word, color, core], line) => {
+    const widths = [...word].map((letter) => WIDTHS[letter] ?? 4);
     const total = widths.reduce((sum, width) => sum + width + NEON.gap, -NEON.gap);
     let x = -total / 2;
     const strokes = [...word].flatMap((letter, index) => {
@@ -170,8 +170,9 @@ function neonStrokes() {
   return retval;
 }
 
-export function buildNeon() {
-  const strokes = neonStrokes();
+// Each line is a word, the colour of its light and that of its tubes.
+export function buildNeon(lines) {
+  const strokes = neonStrokes(lines);
   const size = { width: 44, height: 24 };
   const scale = 1024 / size.width;
   const glow = paintTexture(1024, Math.round(size.height * scale), (context) => {
@@ -512,7 +513,7 @@ export function buildRoom(plan) {
 
   // Over the sofa, but clear of the bookshelf.
   const sign = lounge.middle + (isWide ? 0.45 : 0);
-  const neon = buildNeon();
+  const neon = buildNeon(SIGN);
   neon.position.set(sign, 2.62, 0.02);
   const neonLight = new PointLight('#ff6a8a', 9, 7, 1.8);
   neonLight.position.set(sign, 2, 0.9);
