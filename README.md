@@ -107,14 +107,17 @@ with it:
 claude --plugin-dir <the folder of the office>/mod
 ```
 
-Or link it into the folder of your skills once, and every new session has it. The link needs the full path, which the
-office prints when it starts. In a session that is already open, `/reload-plugins` loads it. Do this from a clone: the
-copy that `npx` keeps can go away.
+Or link it into the folder of your skills once, and every new session has it, in any project. The link needs the full
+path, which the office prints when it starts. In a session that is already open, `/reload-plugins` loads it. Do this
+from a clone: the copy that `npx` keeps can go away.
 
 ```bash
 mkdir -p ~/.claude/skills
 ln -s <the folder of the office>/mod ~/.claude/skills/corner-office
 ```
+
+Your sessions then run the mod that the clone has checked out, so another branch there can change it, in open sessions
+too. To undo this, remove the link: `rm ~/.claude/skills/corner-office`. With no office running, the mod does nothing.
 
 **The channel**, in `channel/`, is an MCP server that is a [channel](https://code.claude.com/docs/en/channels). The
 office writes its config to `~/.corner-office/mcp.json` when it starts. Start a session with it:
