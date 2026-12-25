@@ -138,12 +138,7 @@ export function halo(color, size, position, opacity) {
 
 // Letters as strokes on a grid 4 wide and 6 high, y down, in SVG path notation.
 const TUBES = {
-  C: ['M3.8 1.2 A2 2 0 0 0 0 2 V4 A2 2 0 0 0 3.8 4.8'],
   O: ['M2 0 A2 2 0 0 1 4 2 V4 A2 2 0 0 1 0 4 V2 A2 2 0 0 1 2 0'],
-  R: ['M0 6 V0 H2.3 A1.6 1.6 0 0 1 2.3 3.2 H0', 'M2 3.2 L3.9 6'],
-  N: ['M0 6 V0 L4 6 V0'],
-  E: ['M3.6 0 H0 V6 H3.6', 'M0 3 H3'],
-  F: ['M3.6 0 H0 V6', 'M0 3 H3'],
   I: ['M0 6 V0'],
   V: ['M0 0 L2 6 L4 0'],
   T: ['M0 0 H4', 'M2 0 V6'],
@@ -152,7 +147,7 @@ const TUBES = {
 };
 const WIDTHS = { I: 0, '-': 28 };
 const NEON = { unit: 0.095, gap: 1.6 };
-const SIGN = [['CORNER', '#ff4f8f', '#ffd9e6'], ['OFFICE', '#ff9a3c', '#ffeccf']];
+const SIGN = [['VOITTA', '#ff4f8f', '#ffd9e6'], ['-', '#ff9a3c', '#ffeccf']];
 
 function neonStrokes(lines) {
   const retval = lines.flatMap(([word, color, core], line) => {
@@ -518,8 +513,8 @@ export function buildRoom(plan) {
     .map(({ x, z }) => buildLamp(x, z + 0.9));
   retval.userData.lamps = lamps;
 
-  // Over the sofa, but clear of the bookshelf.
-  const sign = lounge.middle + (isWide ? 0.45 : 0);
+  // Over the sofa, but clear of the bookshelf, or in a small room of the door.
+  const sign = lounge.middle + (isWide ? 0.45 : -0.16);
   const neon = buildNeon(SIGN);
   neon.position.set(sign, 2.62, 0.02);
   const neonLight = new PointLight('#ff6a8a', 9, 7, 1.8);
