@@ -33,8 +33,9 @@ const MAX_DETAIL = 200;
 const NEWLINE = 10;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-// The day on which the clocks go back has 25 hours.
-const MAX_DAY = DAY_MS + HOUR_MS;
+// A review is of a week at most. The day on which the clocks go back has 25 hours.
+const MAX_SPAN = 7 * DAY_MS + HOUR_MS;
+const HEAD_BYTES = 64 * 1024;
 // Only lines with one of these can hold what a day is made of. The rest, most of a transcript, is not even parsed.
 const DAY_MARKERS = ['"type":"user"', '"type":"assistant"', '"queued_command"', '"type":"custom-title"', '"type":"agent-name"',
   '"type":"derived-from"'];
@@ -581,15 +582,49 @@ async function readDay(from, to, isGone) {
   return retval;
 }
 
-// Takes from and to in milliseconds: the page says where its day begins and ends.
+// When the first record of a transcript was made, or Infinity if its first lines do not say.
+function begunAt(file) {
+  let retval = Infinity;
+  try {
+    const handle = fs.openSync(file);
+    const head = Buffer.alloc(HEAD_BYTES);
+    const size = fs.readSync(handle, head, 0, HEAD_BYTES, 0);
+    fs.closeSync(handle);
+    for (const line of head.toString('utf8', 0, head.lastIndexOf(NEWLINE, size - 1) + 1).split('\n')) {
+      const at = line.includes('"timestamp"') ? Date.parse(JSON.parse(line).timestamp) : NaN;
+      if (!at) continue;
+      retval = at;
+      break;
+    }
+  } catch (error) {
+    console.error(`skipped a transcript (${error.code ?? error.name})`);
+  }
+  return retval;
+}
+
+// How far back a review can go: Claude Code removes old transcripts, by default after 30 days.
+function sendOldest(response) {
+  let status = 200;
+  let body = '';
+  try {
+    const oldest = listTranscripts().reduce((first, file) => Math.min(first, begunAt(file)), Date.now());
+    body = JSON.stringify({ oldest });
+  } catch (error) {
+    [status, body] = [500, `The transcripts could not be read (${error.code ?? error.name}).`];
+  }
+  const type = status === 200 ? 'application/json' : 'text/plain; charset=utf-8';
+  response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(body);
+}
+
+// Takes from and to in milliseconds: the page says where its first day begins and its last one ends.
 async function sendDay(query, response) {
   const [from, to] = ['from', 'to'].map((key) => Number(query.get(key)));
   let status = 200;
   let body = '';
   let isGone = false;
   response.on('close', () => { isGone = true; });
-  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from || to - from > MAX_DAY) {
-    [status, body] = [400, 'Ask for one day: from and to, in milliseconds.'];
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from || to - from > MAX_SPAN) {
+    [status, body] = [400, 'Ask for a week at most: from and to, in milliseconds.'];
   } else {
     try {
       body = JSON.stringify({ from, to, desks: await readDay(from, to, () => isGone) });
@@ -947,6 +982,8 @@ function handle(request, response) {
     signIn(searchParams, response);
   } else if (pathname === '/day') {
     sendDay(searchParams, response);
+  } else if (pathname === '/oldest') {
+    sendOldest(response);
   } else if (asset) {
     response.writeHead(200, {
       'Content-Type': `${TYPES[path.extname(asset)]}; charset=utf-8`,
