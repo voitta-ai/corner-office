@@ -1,4 +1,4 @@
-// A day gone by, played back: the server reads the day from the transcripts, and this keeps its time.
+// A day gone by, or up to a week of them, played back: the server reads it from the transcripts, and this keeps its time.
 
 const TICK_MS = 250;
 // Once nothing would happen for this many seconds, the clock goes on to a second before something does.
@@ -8,16 +8,45 @@ const LEAD_S = 1;
 // Transcripts record neither a session closed mid-turn nor one waiting for an approval. Use a real status if one turns up.
 const STALE_MS = 30 * 60000;
 
-// From the midnight of a yyyy-mm-dd date to the next one, in the time zone of this computer.
-function boundsOf(date) {
+const MAX_DAYS = 7;
+
+// The midnight at which a yyyy-mm-dd date begins, in the time zone of this computer, or one some days later.
+function midnightOf(date, later = 0) {
   const [year, month, day] = date.split('-').map(Number);
-  const retval = { from: new Date(year, month - 1, day).getTime(), to: new Date(year, month - 1, day + 1).getTime() };
+  const retval = new Date(year, month - 1, day + later).getTime();
   return retval;
 }
 
-// Gives back { from, to, until, desks }, or throws with what went wrong. A day that is not over ends now.
-export async function loadDay(date, signal) {
-  const { from, to } = boundsOf(date);
+export function localDate(at) {
+  const date = new Date(at);
+  const retval = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  return retval;
+}
+
+// The other end of a review, moved if it has to be: not on the wrong side of the date just chosen, nor over a week off.
+export function lastFor(first, last) {
+  const furthest = localDate(midnightOf(first, MAX_DAYS - 1));
+  const retval = [first, [last, furthest].sort()[0]].sort()[1];
+  return retval;
+}
+
+export function firstFor(first, last) {
+  const furthest = localDate(midnightOf(last, 1 - MAX_DAYS));
+  const retval = [last, [first, furthest].sort()[1]].sort()[0];
+  return retval;
+}
+
+// The date of the oldest thing that any transcript holds, or nothing if the server does not say.
+export async function oldestDate() {
+  const response = await fetch('/oldest').catch(() => null);
+  const retval = response?.ok ? localDate((await response.json()).oldest) : '';
+  return retval;
+}
+
+// Gives back { from, to, until, desks } from the first date to the last, or throws with what went wrong. A day that is not
+// over ends now.
+export async function loadDay(first, last, signal) {
+  const [from, to] = [midnightOf(first), midnightOf(last, 1)];
   if (from > Date.now()) throw new Error('That day has not begun yet.');
   const response = await fetch(`/day?from=${from}&to=${to}`, { signal }).catch(() => {
     throw new Error('The office server is not answering.');

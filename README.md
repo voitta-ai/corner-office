@@ -162,20 +162,30 @@ If one of these is missing, the page says so, and nothing is typed.
 
 ## Reviewing a day
 
-Review a day, under the floor, plays back a day from the transcripts. Every session that did something that day has a
-desk, closed ones too, and acts out what was said at the time it was said. Pick the day, tick the sessions to leave out,
-and Show the day. Play it at 1, 5 or 15 minutes a second, or drag the time to any point of the day. Long quiet stretches
-are skipped. Back to live returns to the sessions of now.
+Review past days, under the floor, plays back a day, or up to a week, from the transcripts. Every session that did
+something then has a desk, closed ones too, and acts out what was said at the time it was said. Pick the first and the
+last day, tick the sessions to leave out, and press Show. Play it at 1, 5 or 15 minutes a second, or drag the time to
+any point. Long quiet stretches are skipped. Back to live returns to the sessions of now.
 
 A day played back at 5 minutes a second, with two sessions left out (50 seconds, no sound):
 
 https://github.com/user-attachments/assets/779f5ef5-f765-4b84-bc39-a1d5c718bc9a
 
+Export to MP4 records the floor, with its bubbles and names, while the day plays on from the time and at the speed that
+you have chosen. The browser asks you to share this tab. The file is saved at the end of the day, or when you press
+Stop and save.
+
+- The export needs Chrome or another browser built on Chromium that can write H.264. Elsewhere the button is not there.
+- It takes as long as the day takes to play. Keep the tab in front. While the day is paused, so is the video.
+- The browser makes the file itself, so nothing is uploaded and nothing has to be installed. ffmpeg would have to be
+  installed, and WebCodecs would need a library to write the MP4 and the labels drawn a second time.
 - Each transcript is one desk. After `/clear` a session goes on in a new transcript, so that day it has two desks.
 - Transcripts do not record status. A desk counts as working from what it hears or does until it answers, or until
   nothing has happened for 30 minutes.
 - Nothing can be sent and nothing renamed in a review.
 - A day goes from midnight to midnight, local time.
+- The calendar goes back to the oldest record in any transcript. Claude Code removes old transcripts, by default after 30
+  days. A review is of 7 days at most: a date further off moves the other one along.
 - The further back the day, the longer it takes to read: every transcript that changed since the day began is read
   from its first line.
 
@@ -189,8 +199,8 @@ sent or read. A message between two sessions is in both transcripts, so it goes 
   Such a session has a box for each of its desks: tick them all.
 - Once anything is left out, a message is shown only if the office finds both of its ends that day, at desks that stay.
   One sent before midnight, or by a program that keeps no transcript here, goes too.
-- Show the day puts the day and the sessions left out into the address of the page, as ids of transcripts, not as
-  names. That address opens the day as it is shown, without the list: choose first, then open it to record the day.
+- Show puts the days and the sessions left out into the address of the page, as ids of transcripts, not as
+  names. That address opens the days as they are shown, without the list: choose first, then open it to record the day.
   Back to live takes them out of the address.
 - This leaves out sessions, not words. A session that stays can still name one that is left out, or say in its own
   words what that one did.

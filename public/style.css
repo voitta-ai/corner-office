@@ -198,6 +198,8 @@ button {
 
 #time-label { min-width: 5em; }
 
+#days { flex: none; }
+
 #day-status { margin: 0; }
 
 #day-status:empty { display: none; }

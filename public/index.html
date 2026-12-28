@@ -15,9 +15,9 @@
       <ol id="desks"></ol>
     </div>
     <div id="review">
-      <button id="to-review" type="button">Review a day</button>
+      <button id="to-review" type="button">Review past days</button>
       <button id="to-live" type="button" hidden>Back to live</button>
-      <input id="day" type="date" aria-label="Day to review" hidden>
+      <span id="days" hidden><input id="day" type="date" aria-label="First day to review"> to <input id="last-day" type="date" aria-label="Last day to review, a week at most"></span>
       <span id="player" hidden>
         <button id="pause" type="button">Play</button>
         <select id="speed" aria-label="Speed">
@@ -27,6 +27,7 @@
         </select>
         <input id="time" type="range" aria-label="Time of day" step="60000">
         <output id="time-label" for="time"></output>
+        <button id="export" type="button">Export to MP4</button>
       </span>
       <p id="day-status" role="status"></p>
       <select id="look" aria-label="Look of the office">
@@ -42,7 +43,7 @@
       <fieldset id="leave-out" hidden>
         <legend>Tick the sessions to leave out. Nothing of them is drawn.</legend>
         <ul></ul>
-        <button id="show-day" type="button">Show the day</button>
+        <button id="show-day" type="button">Show</button>
       </fieldset>
     </div>
   </main>

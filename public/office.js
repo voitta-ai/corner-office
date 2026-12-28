@@ -2,7 +2,10 @@
 // Or it plays back a day gone by, which it does in the same way.
 import { deskId, helperId, keepRecent, linkChains, YOU } from './chains.js';
 import { kept, styleName } from './look.js';
-import { deskAt, leaveOut, loadDay, newClock } from './review.js';
+import { canRecord, openRecorder } from './record.js';
+import {
+  deskAt, firstFor, lastFor, leaveOut, loadDay, localDate, newClock, oldestDate,
+} from './review.js';
 import { openScene, seatDesks } from './scene.js';
 import {
   closeChain, focusOn, gist, kindOf, openChain, perform, plain, play, resetStage, stopReplay, syncRobots,
@@ -14,6 +17,8 @@ const BUBBLE_MS = 5 * 60000;
 const NAP_MS = 30 * 60000;
 const HOUR_MS = 60 * 60000;
 const MAX_MAIL = 100;
+// The clock is at the end of the day as soon as the last message is sent. This leaves time to act that out in the video.
+const LINGER_MS = 10000;
 const STATUS_TEXT = { busy: 'working', waiting: 'needs you', idle: 'idle' };
 const STOPPED = 'Stopped by you';
 
@@ -35,12 +40,15 @@ const elsewhere = document.getElementById('elsewhere');
 const asksList = document.getElementById('asks');
 const reviewButton = document.getElementById('to-review');
 const liveButton = document.getElementById('to-live');
+const daysField = document.getElementById('days');
 const dayField = document.getElementById('day');
+const lastDayField = document.getElementById('last-day');
 const player = document.getElementById('player');
 const pauseButton = document.getElementById('pause');
 const speedField = document.getElementById('speed');
 const timeField = document.getElementById('time');
 const timeLabel = document.getElementById('time-label');
+const exportButton = document.getElementById('export');
 const dayStatus = document.getElementById('day-status');
 const leaveOutField = document.getElementById('leave-out');
 const leaveOutList = leaveOutField.querySelector('ul');
@@ -61,9 +69,11 @@ let isOnline = false;
 let isSignedIn = false;
 let isFlat = false;
 let source = null;
-// A day gone by that is played back: { date, reading }, then also { whole } once it is read, and { day, clock } once it is
+// A day gone by, or up to a week of them, that is played back: { first, last, reading }, then also { whole } once it is read, and { day, clock } once it is
 // shown, without the sessions left out. Without one, the office is live.
 let review = null;
+// The video that is made of it: { recorder, linger }, without a recorder until you have shared the tab.
+let video = null;
 // The ids of the transcripts of the sessions left out. The address of the page can name them, with the day to show.
 const address = new URLSearchParams(location.search);
 let leftOut = new Set(address.get('leave-out')?.split(',').filter(Boolean));
@@ -622,23 +632,78 @@ function clearDesks() {
   show({ name: tab });
 }
 
-function localDate(at) {
-  const date = new Date(at);
-  const retval = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+// The time of a review, with the day when there are several.
+function timeText({ first, last, clock: { t } }) {
+  const day = first === last ? {} : { weekday: 'short', month: 'short', day: 'numeric' };
+  const retval = new Date(t).toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
   return retval;
 }
 
 function renderPlayer() {
   reviewButton.hidden = Boolean(review);
   liveButton.hidden = !review;
-  dayField.hidden = !review;
+  daysField.hidden = !review;
   // In a day gone by you can only watch, and without WebGL nobody walks.
   walkField.parentElement.hidden = Boolean(review) || isFlat;
   player.hidden = !review?.clock;
+  exportButton.hidden = !canRecord || isFlat;
+  setText(exportButton, video ? 'Stop and save' : 'Export to MP4');
+  exportButton.disabled = Boolean(video && !video.recorder);
   if (!review?.clock) return;
   setText(pauseButton, review.clock.isPlaying ? 'Pause' : 'Play');
   timeField.value = String(review.clock.t);
-  setText(timeLabel, clock(review.clock.t));
+  setText(timeLabel, timeText(review));
+  if (video?.recorder) syncVideo();
+}
+
+// The video waits while the day is paused, and ends with the day.
+function syncVideo() {
+  const { recorder } = video;
+  const { isPlaying, t } = review.clock;
+  clearTimeout(video.linger);
+  if (isPlaying && recorder.state === 'paused') recorder.resume();
+  else if (!isPlaying && t >= review.day.until) video.linger = setTimeout(endVideo, LINGER_MS);
+  else if (!isPlaying && recorder.state === 'recording') recorder.pause();
+}
+
+function endVideo() {
+  clearTimeout(video?.linger);
+  if (video?.recorder && video.recorder.state !== 'inactive') video.recorder.stop();
+}
+
+// Plays the day on from the time it is at, and records the floor.
+async function exportDay() {
+  const asked = review;
+  const made = { recorder: null, linger: null };
+  video = made;
+  asked.clock.pause();
+  setText(dayStatus, 'Recording. Keep this tab in front.');
+  renderPlayer();
+  const onEnd = (error) => {
+    clearTimeout(made.linger);
+    video = null;
+    if (review === asked) {
+      asked.clock.pause();
+      setText(dayStatus, error ? `The recording broke off: ${error.message}` : '');
+    }
+    renderPlayer();
+  };
+  try {
+    const { recorder, release } = await openRecorder(floor, `corner-office-${[...new Set([asked.first, asked.last])].join('-to-')}.mp4`, onEnd);
+    if (review !== asked) {
+      // You went to another day, or back to live, before it began.
+      release();
+      onEnd();
+      return;
+    }
+    recorder.start();
+    made.recorder = recorder;
+    asked.clock.play();
+    renderPlayer();
+  } catch (error) {
+    // Not sharing the tab is a choice, not a problem.
+    onEnd(error.name === 'NotAllowedError' ? null : error);
+  }
 }
 
 // Brings the floor to the time of the day that is played back. After a jump, nothing that came before it is acted out.
@@ -672,8 +737,8 @@ function showDay(whole) {
   timeField.min = String(day.from);
   timeField.max = String(day.until);
   let text = '';
-  if (!whole.desks.length) text = 'No session did anything on that day.';
-  else if (!day.desks.length) text = 'Every session of that day is left out.';
+  if (!whole.desks.length) text = 'No session did anything then.';
+  else if (!day.desks.length) text = 'Every session of that time is left out.';
   setText(dayStatus, text);
   showTime(true);
 }
@@ -696,18 +761,19 @@ function chooseSessions(whole) {
 }
 
 // isChosen: the address of the page says what to leave out, so the day is drawn at once, without the boxes.
-async function reviewDay(date, isChosen = false) {
+async function reviewDays(first, last, isChosen = false) {
+  endVideo();
   review?.clock?.pause();
   // Days go by fast while you type or hold an arrow key. Only the last one is read to the end.
   review?.reading.abort();
-  const asked = { date, reading: new AbortController() };
+  const asked = { first, last, reading: new AbortController() };
   review = asked;
   clearDesks();
   closeChooser();
-  setText(dayStatus, `Reading the transcripts of ${date}.`);
+  setText(dayStatus, `Reading the transcripts of ${first === last ? first : `${first} to ${last}`}.`);
   renderPlayer();
   try {
-    const whole = await loadDay(date, asked.reading.signal);
+    const whole = await loadDay(first, last, asked.reading.signal);
     if (review !== asked) return;
     review.whole = whole;
     isOnline = true;
@@ -719,6 +785,7 @@ async function reviewDay(date, isChosen = false) {
 }
 
 function goLive() {
+  endVideo();
   review?.clock?.pause();
   review?.reading.abort();
   review = null;
@@ -731,29 +798,44 @@ function goLive() {
   listen();
 }
 
-function startReview(date, isChosen) {
+function startReview(first, last, isChosen) {
   source?.close();
-  dayField.max = localDate(Date.now());
-  dayField.value = date;
-  reviewDay(date, isChosen);
+  for (const field of [dayField, lastDayField]) field.max = localDate(Date.now());
+  dayField.value = first;
+  lastDayField.value = last;
+  reviewDays(first, last, isChosen);
+  oldestDate().then((oldest) => {
+    for (const field of [dayField, lastDayField]) field.min = oldest;
+  });
 }
 
-reviewButton.addEventListener('click', () => startReview(localDate(Date.now())));
+reviewButton.addEventListener('click', () => {
+  const today = localDate(Date.now());
+  startReview(today, today);
+});
 showDayButton.addEventListener('click', () => {
   leftOut = new Set([...leaveOutList.querySelectorAll(':checked')].map(({ value }) => value));
   // The address now opens the day as it is shown, without the boxes and the names on them: to record it, for one.
-  history.replaceState(null, '', `?${new URLSearchParams({ day: review.date, 'leave-out': [...leftOut].join(',') })}`);
+  history.replaceState(null, '', `?${new URLSearchParams({ day: review.first, to: review.last, 'leave-out': [...leftOut].join(',') })}`);
   showDay(review.whole);
 });
 liveButton.addEventListener('click', goLive);
 dayField.addEventListener('change', () => {
-  if (dayField.value) reviewDay(dayField.value);
+  if (!dayField.value) return;
+  lastDayField.value = lastFor(dayField.value, lastDayField.value || dayField.value);
+  reviewDays(dayField.value, lastDayField.value);
+});
+lastDayField.addEventListener('change', () => {
+  if (!lastDayField.value) return;
+  dayField.value = firstFor(dayField.value || lastDayField.value, lastDayField.value);
+  reviewDays(dayField.value, lastDayField.value);
 });
 pauseButton.addEventListener('click', () => {
   if (review.clock.isPlaying) review.clock.pause();
   else review.clock.play();
   renderPlayer();
 });
+exportButton.addEventListener('click', () => (video ? endVideo() : exportDay()));
 speedField.addEventListener('change', () => {
   if (review?.clock) review.clock.speed = Number(speedField.value);
 });
@@ -776,7 +858,7 @@ try {
 
 walkField.checked = kept('walk') === 'yes';
 renderPlayer();
-if (address.has('day')) startReview(address.get('day'), true);
+if (address.has('day')) startReview(address.get('day'), address.get('to') ?? address.get('day'), true);
 else listen();
 
 lookField.value = styleName ?? 'loft';
