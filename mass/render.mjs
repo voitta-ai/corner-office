@@ -13,8 +13,6 @@ import { fileURLToPath } from 'node:url';
 const HERE = import.meta.dirname;
 const FOLDERS = [HERE, path.join(HERE, '..', 'public'), path.dirname(fileURLToPath(import.meta.resolve('three')))];
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
-// Between two parts of the recording. Its notes ring on, so a hard cut would click.
-const CROSSFADE = 0.06;
 
 const [cues, recording, out, height = '1080'] = process.argv.slice(2);
 if (!out) throw new Error('Usage: render.mjs <cues.json> <recording> <out.mp4> [height], or render.mjs <cues.json> stills <seconds,...> [height]');
@@ -36,7 +34,7 @@ const page = await browser.newPage({ viewport: { width: Math.round(height * 16 /
 page.on('pageerror', (error) => console.error(error.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
 await page.waitForFunction(() => window.mass, null, { timeout: 60000 });
-const { count, fps, intro, length, bar, bars } = await page.evaluate(() => {
+const { count, fps, intro, length } = await page.evaluate(() => {
   const { frame, ...rest } = window.mass;
   return rest;
 });
@@ -49,15 +47,8 @@ const shoot = async (index) => {
 if (isStills) {
   for (const second of out.split(',').map(Number)) fs.writeFileSync(`${cues.replace(/\.json$/, '')}-${second}.jpg`, await shoot(Math.round(second * fps)));
 } else {
-  // The parts overlap by the crossfade, and each but the first begins that much early, so that the bars stay in place.
-  const parts = bars.map(([first, last], i) => {
-    const start = Math.max(0, (first - 1) * bar - (i ? CROSSFADE : 0));
-    const end = i === bars.length - 1 ? '' : `:end=${last * bar}`;
-    return `[1:a]atrim=start=${start}${end},asetpts=PTS-STARTPTS[p${i}]`;
-  });
-  const joins = bars.slice(1).map((_, i) => `[${i ? `j${i}` : 'p0'}][p${i + 1}]acrossfade=d=${CROSSFADE}[j${i + 1}]`);
   // Resampled, so that the wait before the music is silence in the file, and not a gap that a player may skip.
-  const sound = [...parts, ...joins, `[j${bars.length - 1}]adelay=${intro * 1000}:all=1,aresample=async=1:first_pts=0,apad=whole_dur=${length}[a]`].join(';');
+  const sound = `[1:a]adelay=${intro * 1000}:all=1,aresample=async=1:first_pts=0,apad=whole_dur=${length}[a]`;
   const encoder = spawn('ffmpeg', [
     '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-', '-i', recording,
     '-filter_complex', sound, '-map', '0:v', '-map', '[a]', '-t', String(count / fps),

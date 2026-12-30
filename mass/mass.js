@@ -1,8 +1,8 @@
-// The office sings: the sessions of a real weekend as the choir of Mozart's Lacrimosa. render.mjs steps this page frame
+// The office sings: the sessions of a real weekend as the choir of Mozart's Requiem. render.mjs steps this page frame
 // by frame, so that the picture stays with the music however long a frame takes to draw. The cues come from a file.
 import {
-  Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, PCFSoftShadowMap,
-  PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3, WebGLRenderer,
+  Color, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Mesh, MeshBasicMaterial, NeutralToneMapping,
+  PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Vector3, WebGLRenderer,
 } from './three.module.js';
 import { ball, box, dice, join, paintTexture, rod } from './kit.js';
 import { buildPerson } from './people.js';
@@ -10,30 +10,52 @@ import { buildDesk, buildRoom, halo, planRoom, pool, shining, solid } from './ro
 
 // --- Time ---
 
-// The recording keeps strict time: 30 bars of this length from its first sample. These are the bars that we use, in order.
-export const BAR = 5.937;
-export const BARS = [[1, 8], [15, 17], [28, 30]];
+// The recording follows the scenes from its first sample. A bar of the Lacrimosa is slow, and one of the Dies irae is not.
 const INTRO = 5;
-const TAIL = 5.5;
+const TAIL = 4;
 const OUTRO = 11;
-const SUNG = BARS.reduce((sum, [first, last]) => sum + last - first + 1, 0);
-const LENGTH = INTRO + SUNG * BAR + TAIL + OUTRO;
 const FPS = 30;
+const [SLOW, FAST] = [5.2, 1.5];
 
-// Each scene lasts a number of bars. The words are sung in those bars of the score.
+// Each scene lasts a number of bars of so many seconds. A line shows from its bar in the scene, when it is sung.
 const SCENES = [
-  { name: 'sleep', bars: 2 },
-  { name: 'summons', bars: 2, latin: 'Lacrimosa dies illa', english: 'That day of tears' },
-  { name: 'rise', bars: 2, latin: 'qua resurget ex favilla', english: 'when from the ashes shall arise' },
-  { name: 'judgment', bars: 2, latin: 'judicandus homo reus', english: 'the guilty one, to be judged' },
-  { name: 'mercy', bars: 3, latin: 'Huic ergo parce, Deus', english: 'Spare them therefore, O God' },
-  { name: 'rest', bars: 1, latin: 'dona eis requiem', english: 'grant them rest' },
-  { name: 'amen', bars: 2, latin: 'Amen', english: '' },
+  { name: 'sleep', bars: 2, seconds: SLOW },
+  { name: 'summons', bars: 2, seconds: SLOW, lines: [[0, 'Lacrimosa dies illa', 'That day of tears']] },
+  { name: 'rise', bars: 2, seconds: SLOW, lines: [[0, 'qua resurget ex favilla', 'when from the ashes shall arise']] },
+  { name: 'judgment', bars: 2, seconds: SLOW, lines: [[0, 'judicandus homo reus', 'the guilty one, to be judged']] },
+  {
+    name: 'wrath', bars: 9, seconds: FAST, lines: [
+      [0, 'Dies irae', 'Day of wrath'], [2, 'dies illa', 'that day'],
+      [3.7, 'solvet saeclum in favilla', 'shall dissolve the world in ashes'], [5.7, 'teste David cum Sibylla', 'as David and the Sibyl foretold'],
+    ],
+  },
+  {
+    name: 'judge', bars: 10, seconds: FAST, captionFrom: 4.6, lines: [
+      [0, 'Quantus tremor est futurus', 'What trembling there shall be'], [4, 'quando judex est venturus', 'when the judge has come'],
+      [7, 'cuncta stricte discussurus', 'to examine everything strictly'],
+    ],
+  },
+  { name: 'strict', bars: 9, seconds: FAST, lines: [[0, 'cuncta stricte discussurus', 'to examine everything strictly']] },
+  { name: 'coda', bars: 3, seconds: FAST },
+  { name: 'mercy', bars: 1, seconds: 5 },
+  { name: 'rest', bars: 1, seconds: 5.6, lines: [[0, 'dona eis requiem', 'grant them rest']] },
+  { name: 'amen', bars: 2, seconds: 5.6, lines: [[0, 'Amen', '']] },
 ];
-let begun = 0;
+let [begun, played] = [0, 0];
 for (const scene of SCENES) {
-  Object.assign(scene, { start: begun, end: begun + scene.bars });
+  Object.assign(scene, { start: begun, end: begun + scene.bars, from: played });
   begun = scene.end;
+  played += scene.bars * scene.seconds;
+}
+const [SUNG, MUSIC] = [begun, played];
+const LENGTH = INTRO + MUSIC + TAIL + OUTRO;
+const sceneNamed = (wanted) => SCENES.find(({ name }) => name === wanted);
+
+// The bar, with its fraction, at a second of the recording.
+function barAt(second) {
+  const { start, from, seconds } = SCENES.findLast((scene) => second >= scene.from) ?? SCENES[0];
+  const retval = Math.max(0, start + (second - from) / seconds);
+  return retval;
 }
 
 const clamp = (value) => Math.max(0, Math.min(1, value));
@@ -49,7 +71,9 @@ const mix = (a, b, share) => a + (b - a) * share;
 // --- The set ---
 
 const cues = await (await fetch('/cues.json')).json();
-const { cast, letters, guilty, spared, scenes: words } = cues;
+const { cast, letters, tools, pulls, guilty, spared, scenes: words } = cues;
+// When each of the four parts sings: [from, to] of every note, in seconds of the recording.
+const score = await (await fetch('/score.json')).json();
 const element = (id) => document.getElementById(id);
 
 const world = new Scene();
@@ -171,7 +195,7 @@ function newSinger(seed, index) {
   book.position.set(0, 0.08, 0.37);
   bones.chest.add(book);
   world.add(rig.mesh);
-  const retval = { rig, bones, mouth, book, index, arms: 0, roll: dice(`voice ${seed}`)() };
+  const retval = { rig, bones, mouth, book, index, notes: Object.values(score)[Math.max(0, index) % 4], roll: dice(`voice ${seed}`)() };
   return retval;
 }
 
@@ -195,6 +219,14 @@ singers.filter((_, i) => i !== guilty).forEach((singer, i) => {
 });
 singers[guilty].place = [altar, 0, FRONT + 2.1];
 
+// Whoever comes to examine everything is not of this scale.
+const JUDGE = 4.6;
+const judge = newSinger('codex', -1);
+const giant = new Group();
+giant.add(judge.rig.mesh);
+giant.scale.setScalar(JUDGE);
+world.add(giant);
+
 // Who turns the joints of the upper body: [x, y, z] each, as in people.js.
 const beat = (bar) => bar * 4 * Math.PI * 2;
 const ARMS = {
@@ -215,6 +247,21 @@ const ARMS = {
     };
     return retval;
   },
+  raging: (bar, { roll }) => {
+    const pump = Math.abs(Math.sin(beat(bar) / 4 + roll * 0.5));
+    const retval = {
+      chest: [-0.12 + pump * 0.1, 0, 0], head: [-0.28 + pump * 0.16, 0, 0],
+      armL: [-2.1 - pump * 0.6, 0, 0.25], armR: [-2.1 - pump * 0.6, 0, -0.25], foreL: [-0.7 + pump * 0.5, 0, 0], foreR: [-0.7 + pump * 0.5, 0, 0],
+    };
+    return retval;
+  },
+  examining: (bar) => {
+    const scan = Math.sin(bar * Math.PI / 2);
+    const retval = {
+      chest: [0.12, scan * 0.12, 0], head: [0.34, scan * 0.3, 0], armL: [-0.62, 0, -0.06], armR: [-0.62, 0, 0.06], foreL: [-0.95, 0, -0.3], foreR: [-0.95, 0, 0.3],
+    };
+    return retval;
+  },
   ashamed: () => {
     const retval = {
       chest: [0.12], head: [0.32, 0.12], armL: [-0.3, 0, -0.1], armR: [-0.3, 0, 0.1], foreL: [-0.75, 0, -0.75], foreR: [-0.75, 0, 0.75],
@@ -228,12 +275,12 @@ const ARMS = {
 };
 
 // Puts someone in a place in a pose of the office, with the arms of the choir as far as `arms` says.
-function pose(person, { at, yaw = 0, rest = 'listening', arms = null, share = 1, open = 0, isSitting = false }, bar, clock, seconds) {
+function pose(person, { at, yaw = 0, rest = 'listening', arms = null, share = 1, open = 0, isSitting = false, haste = 0.3 }, bar, clock, seconds) {
   const { rig, bones, mouth } = person;
   rig.mesh.position.set(...at);
   rig.mesh.rotation.y = yaw;
-  // Slower than in the office: they get up with the music.
-  rig.pose(rest, clock, seconds === null ? 0 : seconds * 0.3, { isSitting });
+  // Slower than in the office, unless in haste: they get up with the music.
+  rig.pose(rest, clock, seconds === null ? 0 : seconds * haste, { isSitting });
   if (arms) {
     for (const [name, goal] of Object.entries(ARMS[arms](bar, person))) {
       const { x, y, z } = bones[name].rotation;
@@ -250,21 +297,26 @@ const paper = join([
   box('#fffaf0', [0.34, 0.02, 0.23], [0, 0, 0], { radius: 0.006 }),
   box('#6f95f2', [0.07, 0.014, 0.07], [0, 0.012, 0.005], { radius: 0.006, turn: [0, 0.785, 0] }),
 ]);
-const RISING = SCENES.find(({ name }) => name === 'rise');
+const RISING = sceneNamed('rise');
+const WRATH = sceneNamed('wrath');
+const STRICT = sceneNamed('strict');
+const CODA = sceneNamed('coda');
+// A few while they get up, and the rest in the storm.
+const EARLY = Math.round(letters.length * 0.25);
 const mail = letters.map(([from, to], i) => {
   const letter = new Group();
   letter.add(new Mesh(paper, solid), halo('#6f95f2', 0.6, [0, 0, 0], 0.4));
   world.add(letter);
   const [start, end] = [from, to].map((index) => new Vector3(plan.seats[index].x, 1.2, plan.seats[index].z + 0.25));
-  // More and more of them, as the choir gets louder.
-  const at = RISING.start + 0.15 + Math.sqrt(i / letters.length) * 1.6;
-  const retval = { letter, start, end, at };
+  const late = (i - EARLY) / (letters.length - EARLY);
+  const at = i < EARLY ? RISING.start + 0.15 + Math.sqrt(i / EARLY) * 1.6 : late < 0.6 ? WRATH.start + late / 0.6 * 8.4 : STRICT.start + (late - 0.6) / 0.4 * 8.4;
+  const retval = { letter, start, end, at, takes: i < EARLY ? 0.26 : 0.9 };
   return retval;
 });
 
 function flyLetters(bar) {
-  for (const { letter, start, end, at } of mail) {
-    const share = (bar - at) / 0.26;
+  for (const { letter, start, end, at, takes } of mail) {
+    const share = (bar - at) / takes;
     letter.visible = share > 0 && share < 1;
     if (!letter.visible) continue;
     letter.position.lerpVectors(start, end, smooth(share));
@@ -272,6 +324,45 @@ function flyLetters(bar) {
     letter.rotation.set(0.5, share * 7, Math.cos(share * 7) * 0.3);
   }
 }
+
+// --- Sparks and pull requests ---
+
+// One spark for each tool call, from the desk that made it, and one gold sheet for each pull request that was merged.
+const throwing = dice('sparks');
+const shuffled = (list) => {
+  const retval = list.map((item) => [throwing(), item]).sort(([a], [b]) => a - b).map(([, item]) => item);
+  return retval;
+};
+function throwAll(geometry, color, seats, { scene, height, spread, takes }) {
+  const mesh = new InstancedMesh(geometry, new MeshBasicMaterial({ color, toneMapped: false }), seats.length);
+  mesh.frustumCulled = false;
+  world.add(mesh);
+  const flights = shuffled(seats).map((seat, i) => {
+    const [across, along, high] = [(throwing() - 0.5) * spread, (throwing() - 0.5) * spread, (0.6 + throwing() * 0.7) * height];
+    const retval = { seat, at: scene.start + i / seats.length * (scene.bars - 0.4), across, along, high, takes };
+    return retval;
+  });
+  const retval = { mesh, flights };
+  return retval;
+}
+const thrown = new Group();
+function flyAll({ mesh, flights }, bar, isShown) {
+  mesh.visible = isShown;
+  if (!isShown) return;
+  flights.forEach(({ seat, at, across, along, high, takes }, i) => {
+    const share = clamp((bar - at) / takes);
+    thrown.position.set(seat.x + across * share, 0.85 + high * 4 * share * (1 - share * 0.8), seat.z + 0.3 + along * share);
+    thrown.rotation.set(share * 5 + i, share * 7, 0);
+    thrown.scale.setScalar(share > 0 ? 1 - share ** 3 : 0);
+    thrown.updateMatrix();
+    mesh.setMatrixAt(i, thrown.matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+}
+const callers = tools.flatMap((many, i) => Array.from({ length: many }, () => plan.seats[i]));
+const sparks = throwAll(ball('#ffffff', 0.045, [0, 0, 0]), '#ffc45a', callers, { scene: WRATH, height: 1.5, spread: 1.6, takes: 0.8 });
+const mergers = Array.from({ length: pulls }, (_, i) => plan.seats[i % cast.length]);
+const sheets = throwAll(box('#ffffff', [0.3, 0.02, 0.4], [0, 0, 0], { radius: 0.006 }), '#ffb52e', mergers, { scene: STRICT, height: 2.1, spread: 2.4, takes: 1.5 });
 
 // --- Scenes ---
 
@@ -283,39 +374,93 @@ const near = (index, [x, y, z]) => {
   return retval;
 };
 
-// Where the camera goes from and to, over each scene.
+// The desks with the most to do, for the close shots.
+const busiest = tools.map((many, i) => [many, i]).sort(([a], [b]) => b - a).map(([, i]) => i);
+const wider = { eye: [plan.width / 2 + 17, 20, plan.depth / 2 + 27], look: wide.look };
+const above = { eye: [plan.width / 2 + 7, 8, plan.depth / 2 + 13], look: [plan.width / 2 - 0.4, 0.9, plan.depth / 2 - 0.6] };
+
+// Where the camera goes from and to, over each scene. A scene with cuts has more shots, each with the bar where it begins.
 const SHOTS = {
   sleep: [wide, { eye: [plan.width / 2 + 9, 11, plan.depth / 2 + 16], look: [plan.width / 2 - 1, 0.4, plan.depth / 2 - 1] }],
   summons: [{ eye: [9.8, 3.8, 11], look: [3.6, 0.7, 2] }, { eye: [8.6, 2.8, 9], look: [4.2, 0.6, 2.6] }],
   rise: [{ eye: [plan.width / 2 + 3, 3.2, plan.depth / 2 + 5], look: [plan.width / 2 - 0.5, 0.7, 4.5] }, wide],
   judgment: [{ eye: [altar, 2.6, 21], look: [altar, 1.9, 4] }, { eye: [altar - 0.5, 1.6, 15.2], look: [altar, 0.95, 7] }],
-  mercy: [near(spared, [2.3, 2.1, 5.4]), near(spared, [1.6, 1.7, 4.2])],
+  wrath: [
+    [0, wider, above],
+    [2, near(busiest[0], [2.2, 1.5, 4.6]), near(busiest[0], [1.6, 1.3, 3.8])],
+    [4, near(busiest[1], [-1.4, 1.7, 5]), near(busiest[1], [1.2, 1.5, 4.2])],
+    [5, near(busiest[2], [1.8, 2.2, 5.2]), near(busiest[2], [1.2, 1.7, 4.2])],
+    [6, above, wide],
+  ],
+  judge: [
+    [0, { eye: [altar + 3, 1.3, 15.5], look: [altar, 1.7, 5] }, { eye: [altar + 1.5, 1.3, 14.5], look: [altar, 1.9, 5] }],
+    [3.6, { eye: [altar, 1.5, 21], look: [altar, 3, 4] }, { eye: [altar, 1.2, 17.5], look: [altar, 3.3, 4] }],
+    [7, { eye: [altar - 3.4, 1, 13.5], look: [altar, 3.4, 3.5] }, { eye: [altar - 2.4, 1, 12.6], look: [altar, 3.7, 3.5] }],
+  ],
+  strict: [
+    [0, near(busiest[3], [2, 1.8, 5.2]), near(busiest[3], [1.5, 1.6, 4.4])],
+    [1, { eye: [altar, 1.1, 14.5], look: [altar, 3, 4] }, { eye: [altar, 1.1, 13.8], look: [altar, 3.2, 4] }],
+    [2, above, wide],
+    [3, { eye: [altar + 2.6, 1.8, 11.8], look: [altar + 0.6, 1.6, 5] }, { eye: [altar + 2.2, 1.8, 11.2], look: [altar + 0.4, 1.7, 5] }],
+    [4, near(busiest[4], [-1.6, 1.7, 5]), near(busiest[4], [-1, 1.5, 4.2])],
+    [5, { eye: [altar - 1.8, 1, 13], look: [altar, 4, 3.4] }, { eye: [altar - 1.2, 1, 12.4], look: [altar, 4.3, 3.4] }],
+    [6, wide, above],
+    [8, { eye: [altar, 1.3, 20], look: [altar, 3, 4] }, { eye: [altar, 1.2, 17], look: [altar, 3.3, 4] }],
+  ],
+  coda: [above, wider],
+  mercy: [near(spared, [2.3, 2.1, 5.4]), near(spared, [1.9, 1.9, 4.7])],
   rest: [{ eye: [altar + 2.5, 2.2, 15.5], look: [altar, 1.4, 5] }, { eye: [altar, 2.5, 19.5], look: [altar, 1.7, 4] }],
   amen: [{ eye: [altar, 1.6, 15.4], look: [altar, 1, 9] }, { eye: [altar, 1.35, 13.6], look: [altar, 0.75, 9] }],
 };
-const IN_CHAPEL = new Set(['judgment', 'rest', 'amen']);
+const IN_CHAPEL = new Set(['judgment', 'judge', 'rest', 'amen']);
+const RAGING = new Set(['wrath', 'judge', 'strict', 'coda']);
 
 function sceneAt(bar) {
   const retval = SCENES.find(({ end }) => bar < end) ?? SCENES.at(-1);
   return retval;
 }
 
-// How wide a mouth is open: a new vowel on every second eighth, and closed between the phrases.
-function voice(bar, { roll }) {
-  const phase = (bar * 6 + roll * 0.12) % 1;
-  const retval = (0.35 + 0.65 * Math.sin(phase * Math.PI)) * (bar % 2 > 1.9 ? 0 : 1);
+// The shot at this bar: [the bar where it begins, the bar where it ends, from, to].
+function shotAt(bar) {
+  const { name, start, end } = sceneAt(bar);
+  const shots = SHOTS[name];
+  if (!Array.isArray(shots[0])) return [start, end, ...shots];
+  const i = shots.findLastIndex(([first]) => bar >= start + first);
+  const [first, from, to] = shots[i];
+  const retval = [start + first, i + 1 < shots.length ? start + shots[i + 1][0] : end, from, to];
   return retval;
 }
+
+// In "cuncta stricte" the office and the choir take turns.
+function isChapelAt(bar) {
+  const { name, start } = sceneAt(bar);
+  const retval = IN_CHAPEL.has(name) || (name === 'strict' && [1, 3, 5, 8].includes(Math.floor(bar - start)));
+  return retval;
+}
+
+// How wide a mouth is open: as long as the part of this singer has a note.
+let second = 0;
+function voice({ notes, roll }) {
+  const now = second - roll * 0.03;
+  const note = notes.find(([from, to]) => now >= from && now < to - 0.03);
+  const retval = note ? 0.45 + 0.55 * Math.sin(Math.sqrt((now - note[0]) / (note[1] - note[0])) * Math.PI) : 0;
+  return retval;
+}
+const talk = (clock) => 0.3 + 0.3 * Math.sin(clock * 21);
 
 let last = null;
 
 function act(bar, clock, passed) {
   const { name, start, end } = sceneAt(bar);
   // After a cut, everyone is in their new pose at once.
-  const isCut = last !== name && !(last === 'sleep' || last === 'summons');
+  const isChapel = isChapelAt(bar);
+  const isRaging = RAGING.has(name);
+  const setting = `${name} ${isChapel}`;
+  const isCut = last !== setting && !(last?.startsWith('sleep') || last?.startsWith('summons'));
   const seconds = isCut ? null : passed;
-  last = name;
-  const isChapel = IN_CHAPEL.has(name);
+  last = setting;
+  // Two jumps in a bar.
+  const hop = (roll) => Math.abs(Math.sin((bar * 2 + roll * 0.16) * Math.PI));
   const at = (share) => start + (end - start) * share;
   chapel.visible = isChapel;
   // The lamps would hang in front of the choir.
@@ -324,6 +469,7 @@ function act(bar, clock, passed) {
   for (const singer of singers) {
     const { index, seat, desk, book } = singer;
     desk.visible = !isChapel;
+    singer.rig.mesh.visible = true;
     const isGuilty = index === guilty;
     // They got up in the order in which the sessions first did something that weekend.
     const wakes = name === 'summons' && isGuilty ? 3.1 : RISING.start + 0.1 + index / cast.length * 1.45;
@@ -333,13 +479,19 @@ function act(bar, clock, passed) {
       const bow = name === 'rest' ? ramp(bar, start + 0.25 + singer.roll * 0.45, start + 0.6 + singer.roll * 0.4) : Number(name === 'amen');
       const isSinging = name !== 'amen' && bow < 0.3 && !isGuilty;
       const arms = isGuilty ? 'ashamed' : bow > 0.5 ? 'bowed' : 'singing';
-      pose(singer, { at: singer.place, arms, share: arms === 'bowed' ? bow : 1, open: isSinging ? voice(bar, singer) : 0 }, bar, clock, seconds);
+      pose(singer, { at: singer.place, arms, share: arms === 'bowed' ? bow : 1, open: isSinging ? voice(singer) : 0 }, bar, clock, seconds);
+      if (isRaging && !isGuilty) singer.rig.mesh.position.y += hop(singer.roll) * 0.09;
+    } else if (isRaging) {
+      // One in three is on their feet. The others type as if it helped.
+      const isOnFeet = index % 3 === 0 || name === 'coda';
+      const manner = isOnFeet ? { arms: 'raging' } : { rest: 'typing', isSitting: true };
+      pose(singer, { at: [seat.x, hop(singer.roll) * (isOnFeet ? 0.24 : 0.07), seat.z], ...manner, open: voice(singer), haste: 1 }, bar, clock * 2.2, seconds);
     } else if (name === 'summons' && isGuilty && isUp) {
       pose(singer, { at: [seat.x, 0, seat.z], rest: 'listening', isSitting: true }, bar, clock, seconds);
     } else if (isUp && name === 'mercy') {
-      pose(singer, { at: [seat.x, 0, seat.z], rest: 'listening', isSitting: true, open: words.mercy.speech && bar > at(0.25) && bar < at(0.5) ? voice(bar * 3, singer) * 0.6 : 0 }, bar, clock, seconds);
+      pose(singer, { at: [seat.x, 0, seat.z], rest: 'listening', isSitting: true, open: words.mercy.speech && bar > at(0.28) && bar < at(0.5) ? talk(clock) : 0 }, bar, clock, seconds);
     } else if (isUp) {
-      pose(singer, { at: [seat.x, 0, seat.z], arms: 'singing', share: ramp(bar, wakes, wakes + 0.3), open: voice(bar, singer) * ramp(bar, wakes + 0.1, wakes + 0.3) }, bar, clock, seconds);
+      pose(singer, { at: [seat.x, 0, seat.z], arms: 'singing', share: ramp(bar, wakes, wakes + 0.3), open: voice(singer) * ramp(bar, wakes + 0.1, wakes + 0.3) }, bar, clock, seconds);
     } else {
       pose(singer, { at: [seat.x, 0, seat.z], rest: 'asleep' }, bar, clock, seconds);
     }
@@ -349,7 +501,15 @@ function act(bar, clock, passed) {
     spill.material.opacity = isUp ? 0.45 : 0.08;
   }
 
-  if (name === 'judgment' || name === 'rest') {
+  giant.visible = isChapel && isRaging;
+  if (giant.visible) {
+    // Up through the floor at "quando judex est venturus".
+    const risen = name === 'judge' ? ramp(bar, start + 3.6, start + 6.6) : 1;
+    pose(judge, { at: [0, 0, 0], arms: 'examining' }, bar, clock, seconds);
+    giant.position.set(altar, mix(-1.75, -0.12, risen) * JUDGE, 2.4);
+  }
+
+  if (name === 'judgment' || name === 'rest' || (isRaging && isChapel)) {
     pose(you, { at: [altar - 2.7, 0, FRONT + 2.2], yaw: Math.PI - 0.75, arms: 'conducting' }, bar, clock, seconds);
   } else if (name === 'amen') {
     // The choir sleeps on its feet. You turn round and say the one word that you have.
@@ -357,9 +517,9 @@ function act(bar, clock, passed) {
   } else if (name === 'summons') {
     pose(you, { at: [2.3, 0, 1.7], yaw: 0.75, rest: bar > at(0.2) && bar < at(0.75) ? 'talking' : 'listening' }, bar, clock, seconds);
   } else {
-    pose(you, { at: [3.1, 0, 3.1], yaw: 0.45, arms: 'conducting', share: name === 'rise' ? 1 : 0 }, bar, clock, seconds);
+    pose(you, { at: [3.1, 0, 3.1], yaw: 0.45, arms: 'conducting', share: name === 'rise' || isRaging ? 1 : 0 }, bar, clock, seconds);
   }
-  baton.visible = name === 'rise' || name === 'judgment' || name === 'rest';
+  baton.visible = isRaging || name === 'rise' || name === 'judgment' || name === 'rest';
   if (name === 'amen') singers[guilty].rig.mesh.position.set(altar + 1.5, 0, FRONT + 1.5);
 
   const flicker = 1 + Math.sin(clock * 11) * 0.04 + Math.sin(clock * 17.3) * 0.03;
@@ -369,17 +529,38 @@ function act(bar, clock, passed) {
   sky.intensity = isChapel ? 0.42 : 0.75 + (name === 'rise' ? 0.9 * ramp(bar, start, end) : 0);
   moon.intensity = isChapel ? 0.35 : 1.4 + (name === 'rise' ? 1.3 * ramp(bar, start, end) : 0);
   const [spotX, spotZ] = isChapel ? [altar, FRONT + (name === 'amen' ? 5.2 : 4.4)] : name === 'mercy' ? [seatOf(spared).x, seatOf(spared).z + 1.3] : [3, 2.9];
+  // Red, and brighter on each beat that the drums mark.
+  const blow = isRaging ? Math.exp(-((bar * 2) % 1) * 3.5) : 0;
+  sky.color.set(isRaging ? '#ff8a70' : '#8f97ff');
+  moon.color.set(isRaging ? '#ff9a78' : '#9db0ff');
+  world.background.set(isRaging ? '#1c0508' : '#07060d');
+  world.fog.color.copy(world.background);
+  if (isRaging) {
+    sky.intensity = (isChapel ? 0.6 : 2.1) + blow * (isChapel ? 0.7 : 1.3);
+    moon.intensity = (isChapel ? 0.8 : 3) + blow * (isChapel ? 1.6 : 2.6);
+  }
   spot.position.set(spotX, isChapel ? 1.7 : 2.7, spotZ);
   spot.intensity = name === 'judgment' ? 16 * ramp(bar, start + 0.3, start + 1) : { mercy: 9, rest: 5, amen: 12, summons: 9 }[name] ?? 0;
 }
 
 function shoot(bar) {
-  const { name, start, end } = sceneAt(bar);
-  const [from, to] = SHOTS[name];
+  const { name } = sceneAt(bar);
+  const [start, end, from, to] = shotAt(bar);
   const share = name === 'amen' ? smooth((bar - start) / 1.2) : smooth((bar - start) / (end - start)) * 0.6 + (bar - start) / (end - start) * 0.4;
   const [eye, look] = ['eye', 'look'].map((key) => new Vector3(...from[key]).lerp(new Vector3(...to[key]), clamp(share)));
+  const shake = RAGING.has(name) ? Math.exp(-((bar * 2) % 1) * 5) * 0.004 * eye.distanceTo(look) : 0;
+  eye.x += Math.sin(bar * 71) * shake;
+  eye.y += Math.sin(bar * 97) * shake;
   camera.position.copy(eye);
   camera.lookAt(look);
+  // Nobody's head may fill the picture.
+  if (!isChapelAt(bar)) {
+    for (const { rig, desk, seat } of singers) {
+      const isClose = Math.hypot(seat.x - eye.x, seat.z - eye.z) < 2.9 && eye.y < 3;
+      rig.mesh.visible = !isClose;
+      desk.visible = !isClose;
+    }
+  }
   camera.updateMatrixWorld();
 }
 
@@ -391,17 +572,22 @@ function setText(node, text, opacity) {
 }
 
 function showWords(bar) {
-  const { name, start, end, latin = '', english } = sceneAt(bar);
-  const { caption = '', speech = '' } = words[name] ?? {};
+  const { name, start, end, captionFrom = 0, lines = [] } = sceneAt(bar);
+  const { caption = '', speech = '', tally } = words[name] ?? {};
+  const [, latin, english] = lines.findLast(([first]) => bar >= start + first) ?? [0, '', ''];
+  const isRaging = RAGING.has(name);
+  element('titles').className = isRaging ? 'raging' : '';
   const isOver = bar > SUNG;
-  const shown = isOver ? 0 : ramp(bar, start + 0.03, start + 0.12) * (1 - ramp(bar, end - 0.1, end - 0.02));
+  const shown = isOver ? 0 : isRaging ? 1 : ramp(bar, start + 0.03, start + 0.12) * (1 - ramp(bar, end - 0.1, end - 0.02));
   setText(element('latin'), latin, shown);
-  setText(element('english'), english ?? '', shown * 0.8);
-  setText(element('caption'), caption, name === 'amen' ? shown * ramp(bar, start + 1.25, start + 1.35) : shown);
+  setText(element('english'), english, shown * 0.8);
+  const counted = tally ? Math.round(tally.count * clamp((bar - start) / (end - start - 0.4))) : 0;
+  setText(element('tally'), tally ? `${counted.toLocaleString('en-US')} ${tally.label}` : '', shown);
+  setText(element('caption'), bar < start + captionFrom ? '' : caption, name === 'amen' ? shown * ramp(bar, start + 1.25, start + 1.35) : shown);
 
   const node = element('speech');
   const [who, from, to] = {
-    summons: [you, 0.4, 1.6], judgment: [singers[guilty], 0.95, 1.95], mercy: [singers[spared], 0.7, 1.8], amen: [you, 1, 1.9],
+    summons: [you, 0.4, 1.6], judgment: [singers[guilty], 0.95, 1.95], mercy: [singers[spared], 0.26, 0.95], amen: [you, 1, 1.9],
   }[name] ?? [];
   const isSaid = who && speech && !isOver && bar >= start + from && bar < start + to;
   node.style.visibility = isSaid ? 'visible' : 'hidden';
@@ -424,7 +610,7 @@ const cards = {
 };
 
 function showCards(time) {
-  const over = INTRO + SUNG * BAR + TAIL;
+  const over = INTRO + MUSIC + TAIL;
   const isOpening = time < INTRO + 1;
   const card = element('card');
   const name = isOpening ? 'opening' : 'closing';
@@ -451,11 +637,15 @@ function frame(index, isDrawn = true) {
   while (drawn < index) {
     drawn += 1;
     const time = drawn / FPS;
-    const bar = Math.max(0, (time - INTRO) / BAR);
+    second = time - INTRO;
+    const bar = barAt(second);
     act(Math.min(bar, SUNG - 0.001), time, drawn ? 1 / FPS : null);
     if (drawn === index && isDrawn) {
       shoot(Math.min(bar, SUNG - 0.001));
-      flyLetters(bar);
+      const isOffice = !isChapelAt(Math.min(bar, SUNG - 0.001));
+      flyLetters(isOffice ? bar : -1);
+      flyAll(sparks, bar, isOffice && bar >= WRATH.start && bar < WRATH.end);
+      flyAll(sheets, bar, isOffice && bar >= STRICT.start && bar < CODA.end);
       showWords(bar);
       showCards(time);
       renderer.render(world, camera);
@@ -463,4 +653,4 @@ function frame(index, isDrawn = true) {
   }
 }
 
-window.mass = { frame, count, fps: FPS, intro: INTRO, length: LENGTH, bar: BAR, bars: BARS };
+window.mass = { frame, count, fps: FPS, intro: INTRO, length: LENGTH };

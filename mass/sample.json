@@ -219,6 +219,26 @@
     "amen": {
       "caption": "",
       "speech": "yes"
+    },
+    "wrath": {
+      "caption": "Every spark is a tool call.",
+      "tally": {
+        "count": 1032,
+        "label": "tool calls"
+      }
+    },
+    "judge": {
+      "caption": "The reviewer. Nine findings."
+    },
+    "strict": {
+      "caption": "",
+      "tally": {
+        "count": 30,
+        "label": "pull requests merged"
+      }
+    },
+    "coda": {
+      "caption": ""
     }
   },
   "closing": [
@@ -228,6 +248,34 @@
   ],
   "small": "An invented day.",
   "credits": [
-    "W. A. Mozart, Lacrimosa, from the Requiem in D minor, K. 626 (completed by F. X. Süssmayr)."
-  ]
+    "W. A. Mozart, Lacrimosa and Dies irae, from the Requiem in D minor, K. 626 (completed by F. X. Süssmayr), shortened. Scores: Mutopia Project, public domain, and OpenScore Archive, CC BY 4.0.",
+    "Sung by synthetic voices made with Kokoro, one for each desk. Orchestra: MuseScore General soundfont."
+  ],
+  "tools": [
+    0,
+    37,
+    74,
+    21,
+    58,
+    5,
+    42,
+    79,
+    26,
+    63,
+    10,
+    47,
+    84,
+    31,
+    68,
+    15,
+    52,
+    89,
+    36,
+    73,
+    20,
+    57,
+    4,
+    41
+  ],
+  "pulls": 30
 }

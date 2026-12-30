@@ -7,6 +7,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #050408; col
 #latin { font-style: italic; font-size: 5.4vh; line-height: 1.2; }
 #english { font-size: 2.7vh; line-height: 1.5; opacity: 0.8; }
 #caption { font-size: 2.7vh; line-height: 1.6; color: #ffd08a; min-height: 1.6em; }
+.raging #english, .raging #caption { font-size: 3vh; opacity: 1; }
+.raging #latin { white-space: nowrap; font-size: 6.6vh; font-weight: bold; font-style: normal; text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.1; color: #ffe3b0; }
+#tally { position: fixed; left: 0; right: 0; top: 5vh; margin: 0; text-align: center; font-size: 6.4vh; font-variant-numeric: lining-nums tabular-nums; color: #ffd08a; text-shadow: 0 0 1.4vh #000, 0 0.2vh 0.5vh #000; }
 #speech { position: fixed; left: 0; top: 0; margin: 0; max-width: 54vh; padding: 1.3vh 2vh; border-radius: 1.6vh; background: #fffaf0; color: #231d26; font-size: 2.9vh; line-height: 1.3; width: max-content; }
 #card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 1.6vh; font-size: 3.6vh; }
 #card p { margin: 0; }
