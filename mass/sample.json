@@ -1,0 +1,281 @@
+{
+  "cast": [
+    "singer 0",
+    "singer 1",
+    "singer 2",
+    "singer 3",
+    "singer 4",
+    "singer 5",
+    "singer 6",
+    "singer 7",
+    "singer 8",
+    "singer 9",
+    "singer 10",
+    "singer 11",
+    "singer 12",
+    "singer 13",
+    "singer 14",
+    "singer 15",
+    "singer 16",
+    "singer 17",
+    "singer 18",
+    "singer 19",
+    "singer 20",
+    "singer 21",
+    "singer 22",
+    "singer 23"
+  ],
+  "letters": [
+    [
+      0,
+      5
+    ],
+    [
+      7,
+      16
+    ],
+    [
+      14,
+      3
+    ],
+    [
+      21,
+      14
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      11,
+      12
+    ],
+    [
+      18,
+      23
+    ],
+    [
+      1,
+      10
+    ],
+    [
+      8,
+      21
+    ],
+    [
+      15,
+      8
+    ],
+    [
+      22,
+      19
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      12,
+      17
+    ],
+    [
+      19,
+      4
+    ],
+    [
+      2,
+      15
+    ],
+    [
+      9,
+      2
+    ],
+    [
+      16,
+      13
+    ],
+    [
+      23,
+      0
+    ],
+    [
+      6,
+      11
+    ],
+    [
+      13,
+      22
+    ],
+    [
+      20,
+      9
+    ],
+    [
+      3,
+      20
+    ],
+    [
+      10,
+      7
+    ],
+    [
+      17,
+      18
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      7,
+      16
+    ],
+    [
+      14,
+      3
+    ],
+    [
+      21,
+      14
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      11,
+      12
+    ],
+    [
+      18,
+      23
+    ],
+    [
+      1,
+      10
+    ],
+    [
+      8,
+      21
+    ],
+    [
+      15,
+      8
+    ],
+    [
+      22,
+      19
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      12,
+      17
+    ],
+    [
+      19,
+      4
+    ],
+    [
+      2,
+      15
+    ],
+    [
+      9,
+      2
+    ]
+  ],
+  "guilty": 2,
+  "spared": 13,
+  "opening": [
+    "Missa Agentica",
+    "A sample",
+    "None of this happened."
+  ],
+  "scenes": {
+    "sleep": {
+      "caption": "Midnight. Everyone is idle."
+    },
+    "summons": {
+      "caption": "",
+      "speech": "Who broke the build?"
+    },
+    "rise": {
+      "caption": "40 messages"
+    },
+    "judgment": {
+      "caption": "One pull request. Nine findings.",
+      "speech": "It was me."
+    },
+    "mercy": {
+      "caption": "",
+      "speech": "It works on my machine."
+    },
+    "rest": {
+      "caption": ""
+    },
+    "amen": {
+      "caption": "",
+      "speech": "yes"
+    },
+    "wrath": {
+      "caption": "Every spark is a tool call.",
+      "tally": {
+        "count": 1032,
+        "label": "tool calls"
+      }
+    },
+    "judge": {
+      "caption": "The reviewer. Nine findings."
+    },
+    "strict": {
+      "caption": "",
+      "tally": {
+        "count": 30,
+        "label": "pull requests merged"
+      }
+    },
+    "coda": {
+      "caption": ""
+    }
+  },
+  "closing": [
+    "24 desks",
+    "40 messages carried",
+    "Nobody read the logs."
+  ],
+  "small": "An invented day.",
+  "credits": [
+    "W. A. Mozart, Lacrimosa and Dies irae, from the Requiem in D minor, K. 626 (completed by F. X. Süssmayr), shortened. Scores: Mutopia Project, public domain, and OpenScore Archive, CC BY 4.0.",
+    "Sung by synthetic voices made with Kokoro, one for each desk. Orchestra: MuseScore General soundfont."
+  ],
+  "tools": [
+    0,
+    37,
+    74,
+    21,
+    58,
+    5,
+    42,
+    79,
+    26,
+    63,
+    10,
+    47,
+    84,
+    31,
+    68,
+    15,
+    52,
+    89,
+    36,
+    73,
+    20,
+    57,
+    4,
+    41
+  ],
+  "pulls": 30
+}

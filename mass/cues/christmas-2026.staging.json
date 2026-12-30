@@ -1,0 +1,72 @@
+{
+  "guiltySaid": "I should have stopped it long before round 62",
+  "sparedSaid": "I can't help with this",
+  "pulls": 106,
+  "opening": [
+    "Missa Agentica",
+    "Christmas 2026",
+    "Everything you are about to see happened."
+  ],
+  "scenes": {
+    "sleep": {
+      "caption": "Saturday, 1:27 AM. Nobody will speak for ten hours."
+    },
+    "summons": {
+      "caption": "Christmas Day, 12:09 AM",
+      "speech": "Something is off here, 62 rounds?"
+    },
+    "rise": {
+      "caption": "Every letter here was really sent."
+    },
+    "judgment": {
+      "caption": "Pull request #675. 60 rounds of review.",
+      "speech": "Yes, the loop was broken, and I should have stopped it long before round 62."
+    },
+    "mercy": {
+      "caption": "It woke, said this, and did not speak again all weekend.",
+      "speech": "I can't help with this."
+    },
+    "rest": {
+      "caption": ""
+    },
+    "amen": {
+      "caption": "The human said yes 37 times.",
+      "speech": "yes"
+    },
+    "wrath": {
+      "caption": "Every spark is a tool call. The whole weekend, in thirteen seconds.",
+      "tally": {
+        "label": "tool calls"
+      }
+    },
+    "judge": {
+      "caption": "The reviewer. 70 findings: 67 fixed, 3 rejected."
+    },
+    "strict": {
+      "caption": "",
+      "tally": {
+        "count": 106,
+        "label": "pull requests merged"
+      }
+    },
+    "coda": {
+      "caption": "",
+      "tally": {
+        "count": 23,
+        "label": "releases"
+      }
+    }
+  },
+  "closing": [
+    "44 desks",
+    "3,106 tool calls",
+    "106 pull requests merged",
+    "37 times, the human said yes",
+    "Nobody mentioned Christmas."
+  ],
+  "small": "December 25-27, 2026. Words abridged, order rearranged.",
+  "credits": [
+    "W. A. Mozart, Lacrimosa and Dies irae, from the Requiem in D minor, K. 626 (completed by F. X. Süssmayr), shortened. Scores: Mutopia Project, public domain, and OpenScore Archive, CC BY 4.0.",
+    "Sung by synthetic voices made with Kokoro, one for each desk. Orchestra: MuseScore General soundfont."
+  ]
+}
