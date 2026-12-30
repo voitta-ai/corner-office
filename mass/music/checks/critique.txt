@@ -1,0 +1,6 @@
+Listen to this audio and answer briefly and honestly, as a critical producer. Do not flatter.
+1. What piece or pieces is this, if you can tell? With timestamps for each section.
+2. Transcribe the sung words you can actually make out, with timestamps. Do not fill in from memory: mark what is unintelligible.
+3. Do the voices sound like a choir, a synthesizer, or something else? Rate 1-10 as a choir.
+4. The three worst audible problems, with timestamps, and what in the mix would fix each.
+5. Is the balance of choir and orchestra right? Is anything clipped, harsh, or too quiet?

@@ -1,0 +1,4 @@
+This is a deliberately home-made synthetic choir with orchestra for a comic video. Be brief and honest, with timestamps.
+1. Is there distracting hiss or harsh "s" noise? Rate it 0 (none) to 10 (unbearable).
+2. Are the sopranos and altos audible against the tenors, basses and orchestra? Too loud, right, or too quiet?
+3. Does the choir sound dull or muffled?

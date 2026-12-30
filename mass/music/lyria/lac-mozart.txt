@@ -1,0 +1,15 @@
+Build an arrangement around the uploaded instrumental. Keep its timeline, tempo, D minor harmony, melody and every chord change exactly as they are: this is the Lacrimosa from Mozart's Requiem K. 626 (1791, public domain), in slow 12/8.
+Add a large SATB cathedral choir singing in Latin in block chords, doubling the horn lines of the upload note for note. Orchestra of sighing violins, low strings and basset horns. The choir enters very softly at 0:10 and makes one long, relentless crescendo to an overwhelming fortissimo at 0:36 - 0:41. Then suddenly soft again to the end. Classical oratorio performance, live in a large stone church. No drum kit, no synths, no solo pop vocals.
+Lyrics:
+[0:00 - 0:10]
+Strings alone
+[0:10 - 0:20]
+Lacrimosa dies illa
+[0:20 - 0:31]
+qua resurget ex favilla
+[0:31 - 0:41]
+judicandus homo reus
+[0:41 - 0:47]
+dona eis requiem
+[0:47 - 0:57]
+Amen
