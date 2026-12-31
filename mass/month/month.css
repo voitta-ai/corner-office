@@ -1,0 +1,8 @@
+/* On top of mass.css: a calendar in the corner, and the caption above the words. */
+#calendar { position: fixed; left: 4.5vh; top: 4vh; text-shadow: 0 0 1.4vh #000, 0 0.2vh 0.5vh #000; font-variant-numeric: lining-nums tabular-nums; }
+#calendar p { margin: 0; }
+#date { font-size: 5.4vh; color: #bfeaf0; }
+#tally { position: static; text-align: left; font-size: 2.8vh; line-height: 1.5; }
+#caption { margin-bottom: 0.6vh !important; font-size: 3vh; }
+#english { opacity: 1; }
+#speech { font-size: 3.3vh; }
