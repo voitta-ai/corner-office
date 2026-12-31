@@ -16,7 +16,7 @@ const TAIL = 6.5;
 const BEAT = 0.65;
 
 const cues = await (await fetch('/cues.json')).json();
-const { cast, calls, letters, score, starts, bubbles, lines, captions, days } = cues;
+const { cast, calls, letters, tallies, daily, score, starts, bubbles, lines, captions, days } = cues;
 const LENGTH = INTRO + cues.length + TAIL;
 // The month begins with the first word and ends on the held note.
 const [DAWN, MIDNIGHT] = [starts['v1.1'] - 0.35, starts.hold];
@@ -466,6 +466,15 @@ function setText(node, text, opacity) {
   node.style.opacity = opacity;
 }
 const current = (list, second) => list.find(([from, to]) => second >= from && second < to);
+// The counters stand side by side along the top. The last one starts again every day.
+const counters = [...tallies.map(([label]) => label), 'sessions today'].map((label) => {
+  const [node, value, name] = ['div', 'b', 'span'].map((tag) => document.createElement(tag));
+  name.textContent = label;
+  node.append(value, name);
+  element('tally').append(node);
+  const retval = { node, value };
+  return retval;
+});
 const DATES = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' });
 
 function showWords(second) {
@@ -481,9 +490,10 @@ function showWords(second) {
   const date = isOver ? '2027' : second < DAWN ? 'November 30' : DATES.format(new Date(2026, 11, 1 + Math.floor(day)));
   const calendar = ramp(second, 2.4, 3.2) * (1 - ramp(second, cues.length - 6.5, cues.length - 5.5));
   setText(element('date'), date, calendar);
-  const done = calls.findIndex(([at]) => at > day);
-  const count = second < DAWN ? 0 : done < 0 ? calls.length : done;
-  setText(element('tally'), count ? `${count.toLocaleString('en-US')} tool calls` : '', calendar * (1 - ramp(second, ALONE, ALONE + 1)));
+  const counts = tallies.map(([, times]) => times.filter((at) => at <= day).length);
+  counters.forEach(({ value }, i) => setText(value, (counts[i] ?? daily[Math.floor(day)] ?? 0).toLocaleString('en-US'), 1));
+  counters.at(-1).node.style.visibility = isOver ? 'hidden' : 'visible';
+  element('tally').style.opacity = second < DAWN ? 0 : calendar * (1 - ramp(second, ALONE, ALONE + 1));
 
   const node = element('speech');
   const bubble = bubbles.find(({ from, to }) => second >= from && second < to);

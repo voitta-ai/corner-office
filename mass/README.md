@@ -24,7 +24,7 @@ node mass/render.mjs mass/sample.json <new folder>/mass.wav out.mp4 1080
 
 `mass/month/` stages a whole month in one song. The cues choose it with `"stage": "month"`. Each session takes a desk when it first speaks, works and sleeps when it really did, and the month ends at midnight on the held note.
 
-The cues hold everything else: `starts` (the seconds at which the sections of the song begin), `score` (the notes of each part, for the mouths), `cast`, `calls` and `letters` (in days from the start of the month), and all the words. The page has no words of its own.
+The cues hold everything else: `starts` (the seconds at which the sections of the song begin), `score` (the notes of each part, for the mouths), `cast`, `calls` and `letters` (in days from the start of the month), `tallies` (the counters in the corner, each a label and the days on which it goes up), `daily` (how many sessions did something on each day), and all the words. The page has no words of its own.
 
 The last argument of `render.mjs` is the number of workers. Each draws its own part of the film: `node mass/render.mjs <cues.json> <recording> out.mp4 1080 5`.
 
