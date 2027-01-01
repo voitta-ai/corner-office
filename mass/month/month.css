@@ -1,0 +1,11 @@
+/* On top of mass.css: a calendar in the corner, and the caption above the words. */
+#calendar { position: fixed; inset: 0 0 auto; display: flex; align-items: center; padding: 2.4vh 4.5vh 5vh; background: linear-gradient(rgb(3 4 12 / 0.72), rgb(3 4 12 / 0.55) 55%, transparent); text-shadow: 0 0 1.4vh #000, 0 0.2vh 0.5vh #000; font-variant-numeric: lining-nums tabular-nums; }
+#calendar p { margin: 0; }
+#date { width: 42vh; font-size: 5.4vh; color: #bfeaf0; }
+#tally { position: static; display: flex; flex: 1; justify-content: space-between; text-align: left; }
+#tally div { display: grid; min-width: 17vh; }
+#tally b { font-size: 3.6vh; font-weight: 500; line-height: 1.1; }
+#tally span { font-size: 2.2vh; line-height: 1.2; white-space: nowrap; }
+#caption { margin-bottom: 0.6vh !important; font-size: 3vh; }
+#english { opacity: 1; }
+#speech { font-size: 3.3vh; }
