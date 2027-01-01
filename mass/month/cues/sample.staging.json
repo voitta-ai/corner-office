@@ -1,0 +1,58 @@
+{
+ "from": "2026-12-01",
+ "days": 31,
+ "skip": [],
+ "opening": [
+  "Happy New Year",
+  "December 2026",
+  "Everything you are about to see happened."
+ ],
+ "lines": [
+  [
+   12.6,
+   17.4,
+   "Luna lucet in camera",
+   "The moon shines in the room"
+  ]
+ ],
+ "captions": [
+  [
+   34.2,
+   43.4,
+   "Every desk is a session."
+  ],
+  [
+   79.6,
+   88.0,
+   "The agents wrote “tomorrow” {tomorrow} times."
+  ]
+ ],
+ "bubbles": [
+  {
+   "from": 7.9,
+   "to": 12.3,
+   "who": "you",
+   "text": "Good morning, everyone."
+  },
+  {
+   "from": 58.9,
+   "to": 62.7,
+   "who": "",
+   "said": "I will read the whole file first",
+   "text": "I will read the whole file first."
+  }
+ ],
+ "closing": [
+  "{desks} sessions",
+  "{least} to {most} a day, {average} on average",
+  "{calls} tool calls",
+  "{sent} messages sent",
+  "{letters} confirmed received",
+  "{pulls} pull requests merged",
+  "See you next year."
+ ],
+ "small": "December 1 to 31, 2026. Words abridged.",
+ "credits": [
+  "Vocal: CHiAKi (DiffSinger)."
+ ]
+}
